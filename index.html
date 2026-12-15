@@ -1016,6 +1016,25 @@ h3,h4,.total-label,.ex-cat-header,.lib-name{font-family:var(--font-sub);font-wei
 .cal-ex-row:last-child{border-bottom:none}
 .cal-ex-step{font-size:10px;color:#aaa;min-width:14px;font-weight:700;flex-shrink:0}
 .cal-ex-name{flex:1;font-weight:500;font-size:13px}
+/* The schedule editor (owner, 2026-12-15: "I need to have editing capabilities
+   after it is generated so I can have the final say"). Exercises down, days
+   across; a tick puts an exercise on that day. Screen only -- never printed. */
+.sched-dialog{background:rgb(var(--surface));color:var(--tx);border:1px solid var(--rim);border-radius:var(--r-card);
+  padding:24px 28px;max-width:720px;width:94%;max-height:90vh;overflow:auto;box-shadow:var(--shadow-card)}
+.sched-title{font-size:.82rem;font-weight:700;margin-bottom:14px;display:flex;align-items:center}
+.sched-table{border-collapse:collapse;width:100%;font-size:.62rem}
+.sched-table th,.sched-table td{padding:4px 3px;text-align:center;border-bottom:1px solid var(--rim)}
+.sched-table th:first-child,.sched-table td:first-child{text-align:left;padding-left:0}
+.sched-table th:not(:first-child),.sched-table td:not(:first-child){width:54px}
+.sched-table tfoot td{border-bottom:none;padding-top:8px;color:var(--tx2);white-space:nowrap}
+.sched-day-head{background:none;border:none;color:var(--tx2);font:inherit;font-weight:700;cursor:pointer;padding:4px 2px;white-space:nowrap}
+.sched-day-head:hover{color:rgb(var(--accent))}
+.sched-cell{width:30px;height:30px;border-radius:6px;border:1px solid var(--tk-rim);background:transparent;
+  color:var(--tx);cursor:pointer;font-weight:700;font-size:.7rem;padding:0}
+.sched-cell.on{background:rgb(var(--accent));border-color:transparent;color:#fff}
+.sched-cell[aria-disabled="true"]{cursor:not-allowed;opacity:.55}
+.sched-min.over{background:rgb(var(--warn-tint));color:#7a5b00;border-radius:var(--r-pill);font-weight:700;padding:2px 6px}
+.sched-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:18px}
 .print-hyper-note{background:#e8eeff;border:1px solid #1565c0;border-radius:4px;padding:6px 10px;margin-bottom:10px;font-size:14px;color:#1565c0;font-weight:700}
 @media print{
   @page{margin:20mm 12mm 14mm}
@@ -1210,6 +1229,7 @@ h3,h4,.total-label,.ex-cat-header,.lib-name{font-family:var(--font-sub);font-wei
   <div id="ex-print" class="hidden">
     <div style="display:flex;gap:8px;margin-bottom:12px" class="no-print">
       <button class="btn btn-black" onclick="backToBuilder()">← Back to Builder</button>
+      <button class="btn btn-outline" onclick="openScheduleEditor()">Edit Schedule</button>
       <button class="btn btn-red" onclick="printSheet()">Print / Save PDF</button>
     </div>
     <div class="print-preview" id="print-sheet"></div>
@@ -2233,7 +2253,7 @@ function planForRecord(rec){
 }
 const QUALITY_TYPES=['flexibility','mobility','static stabilization','dynamic stabilization','strength'];
 const QUALITY_LABELS={'flexibility':'Flexibility','mobility':'Mobility','static stabilization':'Static Stabilization','dynamic stabilization':'Dynamic Stabilization','strength':'Strength'};
-let records=[], editingId=null, restoredProgram=false, selectedExercises={}, customSetsReps={}, suggestedKeys={}, hyperSuggestedKeys={}, currentEmpForSheet=null, libraryBuilt=false, _pendingSheet=null;
+let records=[], editingId=null, restoredProgram=false, selectedExercises={}, customSetsReps={}, suggestedKeys={}, hyperSuggestedKeys={}, currentEmpForSheet=null, libraryBuilt=false, _pendingSheet=null, _currentSheet=null, _schedDraft=null;
 // Why each movement was suggested what it was — surfaced to the EIS so the
 // suggestion is reviewable rather than opaque. Keyed by movement.
 let suggestionNotes={};
@@ -3051,14 +3071,36 @@ function getAllExercises(){return Object.values(CAT_EXERCISES).flat();}
 // sheet and anything derived from it agree with what was saved. _computeSchedule
 // rebalances, so recomputing after the fact can hand back a different week.
 function _scheduleFromProgram(program,chosen){
-  const days={},L={1:0,2:0,3:0,4:0,5:0};
+  const days={};
   const byId=new Map(program.exercises.map(e=>[e.id,e]));
+  chosen.forEach(ex=>{days[ex.id]=(byId.get(ex.id)?.days||[]).slice();});
+  return _schedFromDays(chosen,days,!!program.schedule_edited);
+}
+
+// A schedule object from day lists the EIS set, or that were saved. Loads all
+// seven days, because a hand-edited week may use Days 6 and 7.
+function _schedFromDays(chosen,days,edited){
+  const L={1:0,2:0,3:0,4:0,5:0,6:0,7:0};
+  chosen.forEach(ex=>(days[ex.id]||[]).forEach(n=>{if(L[n]!==undefined)L[n]+=EX_DURATION[ex.id]||0;}));
+  return {days,adjusted:false,edited:!!edited,trims:[],unresolved:false,peakSec:Math.max(...SCHED_ALL_DAYS.map(d=>L[d])),dayLoad:L};
+}
+
+// A hand-edited week survives a change of selection: exercises that stay keep
+// their days, and a new one gets its usual days among the days already in use.
+// Re-running the automatic schedule here would throw away the EIS's edits
+// without saying so.
+function _carryEditedSchedule(program,chosen){
+  const byId=new Map(program.exercises.map(e=>[e.id,e]));
+  const used=[...new Set(program.exercises.flatMap(e=>e.days||[]))].sort((a,b)=>a-b);
+  const days={};
   chosen.forEach(ex=>{
-    const d=(byId.get(ex.id)?.days||[]).slice();
-    days[ex.id]=d;
-    d.forEach(n=>{if(L[n]!==undefined)L[n]+=EX_DURATION[ex.id]||0;});
+    const kept=byId.get(ex.id)?.days;
+    if(kept&&kept.length){days[ex.id]=kept.slice();return;}
+    const usual=SCHED_TYPE_DAYS[EX_TYPE[ex.id]]||[1,3,5];
+    const fit=usual.filter(d=>used.includes(d));
+    days[ex.id]=fit.length?fit:used.length?used.slice():usual.slice();
   });
-  return {days,adjusted:false,trims:[],unresolved:false,peakSec:Math.max(...SCHED_WORK_DAYS.map(d=>L[d])),dayLoad:L};
+  return _schedFromDays(chosen,days,true);
 }
 
 // True when a saved program covers exactly the current selection. If the EIS has
@@ -3075,6 +3117,12 @@ function buildPrintSheet(){
   if(!chosen.length){alert('Please select at least one exercise.');return;}
   const saved=currentEmpForSheet&&currentEmpForSheet.program;
   if(saved&&_programMatchesSelection(saved,chosen)){_renderPrintSheet(chosen,_scheduleFromProgram(saved,chosen));return;}
+  if(saved&&saved.schedule_edited&&Array.isArray(saved.exercises)){_renderPrintSheet(chosen,_carryEditedSchedule(saved,chosen));return;}
+  _scheduleAutomatically(chosen);
+}
+
+// The system's own week, with the over-20-minutes choice when it runs long.
+function _scheduleAutomatically(chosen){
   const sched=_computeSchedule(chosen,currentEmpForSheet,false);
   if(sched.peakSec>SESSION_BUDGET_SEC){_pendingSheet={chosen,sched};showVolumeWarning(chosen,sched);return;}
   _renderPrintSheet(chosen,sched);
@@ -3131,6 +3179,9 @@ function autoAdjustSheet(){
 // the daily/weekly schedule as close to it as it can.
 const SESSION_BUDGET_SEC=20*60;
 const SCHED_WORK_DAYS=[1,2,3,4,5];
+// The days a hand-edited week may use. Cadence reads them as ISO weekdays:
+// Day 1 is Monday, Day 7 is Sunday.
+const SCHED_ALL_DAYS=[1,2,3,4,5,6,7];
 const SCHED_TYPE_DAYS={'flexibility':[1,2,3,4,5],'mobility':[1,3,5],'dynamic stabilization':[1,3,5],'static stabilization':[1,3,5],'strength':[1,3,5]};
 // Protect weight: higher = kept longer. flexibility yields time first, strength last.
 const SCHED_TYPE_PRIORITY={'flexibility':100,'mobility':200,'static stabilization':300,'dynamic stabilization':400,'strength':500};
@@ -3212,6 +3263,14 @@ function _orderDayExercises(dayExs,allChosen){
   return[...dayExs].sort((a,b)=>rank(a)-rank(b));
 }
 
+// The printed Frequency agrees with the printed week. The usual wording stands
+// while an exercise has its usual number of days; once the week gives it more
+// or fewer (an edit, or Auto-Adjust trimming it), it says how many.
+function _freqLabel(id,days){
+  const t=EX_TYPE[id],n=(days||[]).length,usual=(SCHED_TYPE_DAYS[t]||[1,3,5]).length;
+  return n&&n!==usual?`${n}x/week`:(FREQ_BY_TYPE[t]||'Daily');
+}
+
 function _buildCalendarPage(chosen,sched){
   if(!sched)sched=_computeSchedule(chosen,currentEmpForSheet,false);
   const days=sched.days;
@@ -3226,11 +3285,13 @@ function _buildCalendarPage(chosen,sched){
     const rows=exs.map(ex=>{const t=EX_TYPE[ex.id];const badge=t?`<span class="ex-type-badge ex-type-${t.replace(/\s+/g,'-')}" style="font-size:10px">${t[0].toUpperCase()+t.slice(1)}</span>`:'';return`<div class="cal-ex-row"><span class="cal-ex-step">${step++}</span><span class="cal-ex-name">${ex.name}</span>${badge}</div>`;}).join('');
     return`<div class="cal-day${over?' over':''}"><div class="cal-day-header">Day ${d}<span class="cal-day-time${over?' over':''}">~${dayMin} min</span></div><div class="cal-day-body">${rows}</div></div>`;
   }).join('');
-  const maxDay=activeDays.length?Math.max(...activeDays):5;
-  const restDays=[];for(let d=maxDay+1;d<=7;d++)restDays.push(d);
-  const restNote=restDays.length?`<p style="margin:8px 0 0;font-size:13px;color:#888;text-align:center">Day${restDays.length>1?'s':''} ${restDays.join(' & ')} — Rest</p>`:'';
+  // Every day of the week with nothing on it, not only the ones after the last
+  // exercise day: a hand-edited week can leave a gap mid-week.
+  const restDays=SCHED_ALL_DAYS.filter(d=>!activeDays.includes(d));
+  const restList=restDays.length>1?`${restDays.slice(0,-1).join(', ')} & ${restDays[restDays.length-1]}`:restDays.join('');
+  const restNote=restDays.length?`<p style="margin:8px 0 0;font-size:13px;color:#888;text-align:center">Day${restDays.length>1?'s':''} ${restList} — Rest</p>`:'';
   const unresolvedNote=sched.unresolved?`<p role="alert" style="margin:8px 0 0;font-size:12px;color:#cc2200;text-align:center;font-weight:700">⚠ A day still exceeds 20 min after adjustment — manual review recommended.</p>`:'';
-  return`<div style="page-break-before:always">
+  return`<div id="print-schedule" style="page-break-before:always">
     <div class="print-header"><div><img src="/images/ati-logo-positive.png" alt="ATI Worksite Solutions"></div><div class="print-title">Weekly Exercise Schedule</div><div></div></div>
     <div class="cal-grid">${dayHtml}</div>
     ${restNote}
@@ -3256,13 +3317,23 @@ function persistProgram(chosen,sched){
   const i=records.findIndex(r=>r.id===rec.id);
   if(i<0)return;
   const prev=records[i].program;
+  // A hand-edited week names the days it actually uses. Cadence counts
+  // work_days as the times per week it shows, and refuses a plan with an
+  // exercise on a day outside them -- so a 3-day week has to say 3 days, and a
+  // week using Day 6 has to include Day 6. The automatic week keeps Monday to
+  // Friday, as it always has, so no saved program changes by being reprinted.
+  const edited=!!sched.edited;
+  const usedDays=[...new Set(chosen.flatMap(ex=>sched.days[ex.id]||[]))].sort((a,b)=>a-b);
   const next={
     // Stable for the life of this plan; a re-assessment creates a new record and
     // therefore a new plan_id, which is what tells Cadence to archive the old one.
     plan_id:prev&&prev.plan_id?prev.plan_id:(self.crypto&&crypto.randomUUID?crypto.randomUUID():'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,10)),
     finalized_at:new Date().toISOString(),
-    work_days:SCHED_WORK_DAYS.slice(),
+    work_days:edited&&usedDays.length?usedDays:SCHED_WORK_DAYS.slice(),
     session_budget_sec:SESSION_BUDGET_SEC,
+    // Tracker-only: tells the next preview to keep this week rather than
+    // re-plan it. buildPlanPayload reads fields by name, so Cadence never sees it.
+    ...(edited?{schedule_edited:true}:{}),
     exercises:chosen.map((ex,k)=>({
       id:ex.id,
       prescription:customSetsReps[ex.id]!==undefined?customSetsReps[ex.id]:ex.sets,
@@ -3294,6 +3365,7 @@ function _footerCompany(){
 function _renderPrintSheet(chosen,sched){
   if(!sched)sched=_computeSchedule(chosen,currentEmpForSheet,false);
   persistProgram(chosen,sched);
+  _currentSheet={chosen,sched};
   const peakMin=Math.round((sched.peakSec||0)/60);
   const name=document.getElementById('ex-emp-name').value||'Employee';
   const date=document.getElementById('ex-date').value;
@@ -3336,7 +3408,7 @@ function _renderPrintSheet(chosen,sched){
               ${imgTag(ex.id,true)}
               <div class="print-ex-name">${ex.name}${tBadge}</div>
               <div class="print-ex-inst">${ex.inst}</div>
-              <div class="print-ex-sets"><div><strong>Sets/Reps:</strong> ${customSetsReps[ex.id]||ex.sets}</div><div><strong>Frequency:</strong> ${FREQ_BY_TYPE[EX_TYPE[ex.id]]||'Daily'}</div></div>
+              <div class="print-ex-sets"><div><strong>Sets/Reps:</strong> ${customSetsReps[ex.id]||ex.sets}</div><div><strong>Frequency:</strong> ${_freqLabel(ex.id,sched.days[ex.id])}</div></div>
             </div>`;}).join('')}
           </div>
         </div>`;
@@ -3351,6 +3423,119 @@ function _renderPrintSheet(chosen,sched){
 }
 
 function backToBuilder(){document.getElementById('ex-builder').classList.remove('hidden');document.getElementById('ex-print').classList.add('hidden');window.scrollTo(0,0);}
+
+// ---- Schedule editor (owner, 2026-12-15: the system decides the week, and he
+// needs "the final say") ----
+// Exercises down, Days 1-7 across. Changes go to a draft; Save makes the draft
+// the program, which reprints the sheet and saves the record like any preview.
+// An exercise always keeps at least one day: Cadence refuses one with none,
+// and an exercise that should go is removed in the builder, not here.
+function openScheduleEditor(){
+  if(!_currentSheet)return;
+  const {chosen,sched}=_currentSheet;
+  _schedDraft={};
+  chosen.forEach(ex=>{_schedDraft[ex.id]=(sched.days[ex.id]||[]).slice().sort((a,b)=>a-b);});
+  let el=document.getElementById('sched-editor-overlay');
+  if(!el){el=document.createElement('div');el.id='sched-editor-overlay';el.className='no-print';document.body.appendChild(el);}
+  el.style.cssText='position:fixed;inset:0;background:rgb(var(--brand) / .55);z-index:9999;display:flex;align-items:center;justify-content:center;';
+  _paintScheduleEditor();
+}
+
+function _paintScheduleEditor(){
+  const el=document.getElementById('sched-editor-overlay');
+  if(!el||!_currentSheet||!_schedDraft)return;
+  const {chosen,sched}=_currentSheet;
+  const L=_schedFromDays(chosen,_schedDraft,true).dayLoad;
+  const head=SCHED_ALL_DAYS.map(d=>{
+    const tip=chosen.some(ex=>_schedDraft[ex.id].includes(d))?`Clear Day ${d}`:`Put every exercise on Day ${d}`;
+    return`<th><button class="sched-day-head" title="${tip}" onclick="toggleSchedColumn(${d})">Day ${d}</button></th>`;
+  }).join('');
+  const rows=chosen.map(ex=>{
+    const mine=_schedDraft[ex.id];
+    const cells=SCHED_ALL_DAYS.map(d=>{
+      const on=mine.includes(d),only=on&&mine.length===1;
+      const lock=only?` aria-disabled="true" title="Its only day. Tick another day first; to drop the exercise, untick it in the builder."`:'';
+      return`<td><button class="sched-cell${on?' on':''}" aria-pressed="${on}" aria-label="${escHtml(ex.name)}, Day ${d}"${lock} onclick="toggleSchedDay('${ex.id}',${d})">${on?'✓':''}</button></td>`;
+    }).join('');
+    return`<tr><td>${escHtml(ex.name)}${exTypeBadge(ex.id,true)}</td>${cells}</tr>`;
+  }).join('');
+  const mins=SCHED_ALL_DAYS.map(d=>{
+    const s=L[d]||0;
+    return`<td><span class="sched-min${s>SESSION_BUDGET_SEC?' over':''}">${s?`~${Math.round(s/60)} min`:'—'}</span></td>`;
+  }).join('');
+  const tip='Tick the days each exercise is done on. Click a day’s name to clear it, or to fill an empty one. Every exercise keeps at least one day. A day over the ~20-minute goal is marked. In Cadence, Day 1 is Monday and Day 7 is Sunday.';
+  const resetBtn=sched.edited
+    ?`<button class="btn btn-outline" onclick="resetScheduleToAutomatic()">Reset to Automatic</button>`
+    :`<button class="btn btn-outline" disabled title="This is already the automatic schedule. Edit and save it first.">Reset to Automatic</button>`;
+  el.innerHTML=`<div class="sched-dialog" role="dialog" aria-modal="true" aria-labelledby="sched-title">
+    <div class="sched-title" id="sched-title">Edit Weekly Schedule<span class="info" tabindex="0" role="tooltip" aria-label="${tip}">i<span class="tip">${tip}</span></span></div>
+    <table class="sched-table">
+      <thead><tr><th>Exercise</th>${head}</tr></thead>
+      <tbody>${rows}</tbody>
+      <tfoot><tr><td>Time</td>${mins}</tr></tfoot>
+    </table>
+    <div class="sched-actions">
+      ${resetBtn}
+      <button class="btn btn-outline" onclick="closeScheduleEditor()">Cancel</button>
+      <button class="btn btn-red" onclick="saveScheduleEdit()">Save Schedule</button>
+    </div>
+  </div>`;
+}
+
+function toggleSchedDay(id,d){
+  const mine=_schedDraft&&_schedDraft[id];
+  if(!mine)return;
+  const i=mine.indexOf(d);
+  if(i>-1){if(mine.length===1)return;mine.splice(i,1);}
+  else{mine.push(d);mine.sort((a,b)=>a-b);}
+  _paintScheduleEditor();
+}
+
+// A day's name clears that day (an exercise whose only day it is stays), or,
+// when the day is empty, puts every exercise on it to untick from.
+function toggleSchedColumn(d){
+  if(!_currentSheet||!_schedDraft)return;
+  const {chosen}=_currentSheet;
+  const used=chosen.some(ex=>_schedDraft[ex.id].includes(d));
+  chosen.forEach(ex=>{
+    const mine=_schedDraft[ex.id],i=mine.indexOf(d);
+    if(used){if(i>-1&&mine.length>1)mine.splice(i,1);}
+    else if(i<0){mine.push(d);mine.sort((a,b)=>a-b);}
+  });
+  _paintScheduleEditor();
+}
+
+function closeScheduleEditor(){
+  const el=document.getElementById('sched-editor-overlay');
+  if(el)el.style.display='none';
+  _schedDraft=null;
+}
+
+function saveScheduleEdit(){
+  if(!_currentSheet||!_schedDraft)return;
+  const {chosen,sched}=_currentSheet,draft=_schedDraft;
+  const unchanged=chosen.every(ex=>(sched.days[ex.id]||[]).slice().sort((a,b)=>a-b).join()===draft[ex.id].join());
+  closeScheduleEditor();
+  if(unchanged)return;
+  _renderPrintSheet(chosen,_schedFromDays(chosen,draft,true));
+  const page=document.getElementById('print-schedule');
+  if(page)page.scrollIntoView({block:'start'});
+}
+
+// Throws away the hand edits and runs the system's own schedule again, with
+// the same over-20-minutes choice the first preview offers.
+function resetScheduleToAutomatic(){
+  if(!_currentSheet||!_currentSheet.sched.edited)return;
+  if(!confirm('Discard your changes to the weekly schedule and let the system plan the week again?'))return;
+  closeScheduleEditor();
+  _scheduleAutomatically(_currentSheet.chosen);
+}
+
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape')return;
+  const el=document.getElementById('sched-editor-overlay');
+  if(el&&el.style.display!=='none'&&_schedDraft)closeScheduleEditor();
+});
 
 function printSheet(){
   const name=document.getElementById('ex-emp-name').value.trim()||'Employee';
