@@ -850,14 +850,32 @@ h3,h4,.total-label,.ex-cat-header,.lib-name{font-family:var(--font-sub);font-wei
 .ex-item.selected .ex-check{background:rgb(var(--accent));border-color:transparent;color:#fff}
 .ex-thumb{width:72px;height:60px;object-fit:contain;border-radius:8px;flex-shrink:0;
   border:1px solid var(--rim);background:var(--panel)}
-.sets-reps-edit{display:none;width:100%;align-items:center;gap:8px;padding:6px 0 2px 27px;
+/* Sets, reps and side, as separate boxes (owner, 2026-12-21). They still save
+   as one line of text ("3x10 left side only"): the record, the printed sheet
+   and Cadence all read that line, so nothing downstream changed. */
+.sets-reps-edit{display:none;width:100%;align-items:center;flex-wrap:wrap;gap:6px 12px;padding:6px 0 2px 27px;
   border-top:1px dashed rgb(var(--accent) / .35);margin-top:4px}
 .ex-item.selected .sets-reps-edit{display:flex}
 .sets-reps-label{font-size:.59rem;font-weight:700;text-transform:uppercase;color:var(--tx3);
   letter-spacing:.06em;white-space:nowrap;font-family:inherit}
+.sr-field{display:flex;align-items:center;gap:6px;min-width:0}
+/* Reps keeps room for "30 sec hold"; when the card is too narrow for that and
+   the three side choices, the choices wrap to a line of their own. */
+.sr-field.sr-reps-field{flex:1 1 9em;min-width:9em}
 .sets-reps-input{border:none;border-bottom:1px solid rgb(var(--accent));font-size:.64rem;
   padding:3px 0;background:transparent;font-family:inherit;color:var(--tx);flex:1;
   min-width:0;outline:none}
+.sets-reps-input.sr-sets{flex:0 0 2.4em;width:2.4em;text-align:center}
+.sets-reps-input:focus{border-bottom-width:2px;padding-bottom:2px}
+.sr-sides{display:inline-flex;border:1px solid rgb(var(--accent) / .55);border-radius:6px;overflow:hidden}
+.sr-side{border:none;background:transparent;color:var(--tx2);font-family:inherit;font-size:.56rem;
+  font-weight:700;padding:3px 8px;cursor:pointer;white-space:nowrap}
+.sr-side+.sr-side{border-left:1px solid rgb(var(--accent) / .55)}
+.sr-side[aria-checked="true"]{background:rgb(var(--accent));color:#fff}
+/* Not done one side at a time: shown, but off (DESIGN-RULES §5). The reason is
+   the group's tooltip; pointer-events lets the hover reach it past the buttons. */
+.sr-sides.off{opacity:.45}
+.sr-sides.off .sr-side{cursor:not-allowed;pointer-events:none}
 
 /* ---------- SUGGESTION CONFLICTS ---------- */
 .conflict-notice{background:rgb(var(--warn-tint));border:1px solid rgb(var(--warn));
@@ -3030,16 +3048,11 @@ function buildExerciseUI(){
         <span class="ex-chev" aria-hidden="true">▸</span>
       </summary>
       <div class="ex-grid">${data.exercises.map(ex=>{
-        const setsVal=(customSetsReps[ex.id]!==undefined?customSetsReps[ex.id]:ex.sets).replace(/"/g,'&quot;');
-        const setsPlaceholder=ex.sets.replace(/"/g,'&quot;');
         return`<div class="ex-item ${selectedExercises[ex.id]?'selected':''}" onclick="toggleEx('${ex.id}')" id="exitem-${ex.id}">
           <div class="ex-check">${selectedExercises[ex.id]?'✓':''}</div>
           ${imgTag(ex.id)}
           <div style="flex:1;min-width:0">${ex.name}${exTypeBadge(ex.id,true)}</div>
-          <div class="sets-reps-edit" onclick="event.stopPropagation()">
-            <span class="sets-reps-label">Sets/Reps:</span>
-            <input class="sets-reps-input" value="${setsVal}" placeholder="${setsPlaceholder}" oninput="setSetsReps('${ex.id}',this.value)" onclick="event.stopPropagation()">
-          </div>
+          ${setsRepsEditor(ex)}
         </div>`;}).join('')}
       </div>
     </details>`;
@@ -3064,7 +3077,71 @@ function resetToSuggestions(){
   if(i>-1){delete records[i].program;saveRecords();currentEmpForSheet=records[i];renderTable();}
   openExerciseBuilder(currentEmpForSheet);
 }
-function setSetsReps(id,val){customSetsReps[id]=val;}
+/* ── Sets / Reps / Side (owner, 2026-12-21) ─────────────────────────────────
+   The builder edits sets, reps and side in separate boxes, and they are saved
+   as the same one line of text as before, so a record, the printed sheet and
+   Cadence see nothing new. splitSets reads any line -- a library default or
+   whatever was typed into the old single box -- and joinSets(splitSets(x))
+   gives x back for every library default (tests/sets-reps.test.mjs).
+
+   "Reps" holds whatever follows the x: 10, 10-15, 30 sec hold, 5 steps each
+   direction. A side is only offered where the exercise is done one side at a
+   time: its default says "each side" or "each arm". */
+const SIDE_UNIT_RE=/^(.*?)\s+(?:each\s+(side|arm|leg)|(left|right)\s+(side|arm|leg)\s+only)$/i;
+function splitSets(text){
+  let body=String(text??'').trim(),side='both',unit=null;
+  const m=body.match(SIDE_UNIT_RE);
+  if(m){body=m[1];unit=(m[2]||m[4]).toLowerCase();side=m[3]?m[3].toLowerCase():'both';}
+  const x=body.match(/^([^x×]*?)\s*[x×]\s*(.+)$/i);
+  if(x)return{sets:x[1].trim(),reps:x[2].trim(),side,unit};
+  // No x: "3 rounds" is 3 of "rounds".
+  const n=body.match(/^(\d+)\s+(\D.*)$/);
+  return n?{sets:n[1],reps:n[2].trim(),side,unit}:{sets:body,reps:'',side,unit};
+}
+function joinSets({sets,reps,side,unit}){
+  sets=String(sets??'').trim();reps=String(reps??'').trim();
+  // A number of reps joins with x (3x10); a word joins with a space (3 rounds).
+  let s=sets&&reps?sets+(/^\d/.test(reps)?'x':' ')+reps:sets||reps;
+  if(s&&unit)s+=side==='left'||side==='right'?` ${side} ${unit} only`:` each ${unit}`;
+  return s;
+}
+const SIDE_CHOICES=[['both','Both Sides'],['left','Left Side Only'],['right','Right Side Only']];
+function setsRepsEditor(ex){
+  const q=s=>escHtml(String(s));
+  const cur=splitSets(customSetsReps[ex.id]!==undefined?customSetsReps[ex.id]:ex.sets);
+  const unit=splitSets(ex.sets).unit||cur.unit;
+  const sides=SIDE_CHOICES.map(([v,label])=>
+    `<button type="button" class="sr-side" role="radio" data-side="${v}" aria-checked="${cur.side===v}"${unit?'':' disabled'} onclick="setSetsRow('${ex.id}','${v}')">${label}</button>`).join('');
+  return`<div class="sets-reps-edit" id="sr-${ex.id}" data-unit="${unit||''}" onclick="event.stopPropagation()">
+    <label class="sr-field"><span class="sets-reps-label">Sets</span><input class="sets-reps-input sr-sets sr-select" value="${q(cur.sets)}" inputmode="numeric" aria-label="Sets, ${q(ex.name)}" oninput="setSetsRow('${ex.id}')"></label>
+    <label class="sr-field sr-reps-field"><span class="sets-reps-label">Reps</span><input class="sets-reps-input sr-reps sr-select" value="${q(cur.reps)}" aria-label="Reps, ${q(ex.name)}" oninput="setSetsRow('${ex.id}')"></label>
+    <span class="sr-sides${unit?'':' off'}" role="radiogroup" aria-label="Sides, ${q(ex.name)}"${unit?'':' title="Not done one side at a time."'}>${sides}</span>
+  </div>`;
+}
+// Reads one exercise's boxes back into its saved line. side: the choice just
+// clicked, if any. Both boxes empty is no change: the default stands.
+function setSetsRow(id,side){
+  const row=document.getElementById('sr-'+id);
+  if(!row)return;
+  const unit=row.dataset.unit||null;
+  if(side&&unit)row.querySelectorAll('.sr-side').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.side===side)));
+  const on=row.querySelector('.sr-side[aria-checked="true"]');
+  const sets=row.querySelector('.sr-sets').value,reps=row.querySelector('.sr-reps').value;
+  if(!sets.trim()&&!reps.trim()){delete customSetsReps[id];return;}
+  customSetsReps[id]=joinSets({sets,reps,side:on?on.dataset.side:'both',unit});
+}
+/* A click in a Sets or Reps box highlights what is in it, ready to type over
+   (owner, 2026-12-21: no double-click to get the cursor ready). Only the click
+   that enters the box does it; a second click places the cursor as usual. */
+document.addEventListener('mousedown',e=>{
+  const t=e.target.closest&&e.target.closest('.sr-select');
+  if(t)t._entering=document.activeElement!==t;
+},true);
+document.addEventListener('mouseup',e=>{
+  const t=e.target.closest&&e.target.closest('.sr-select');
+  if(t&&t._entering){t._entering=false;e.preventDefault();t.select();}
+},true);
+document.addEventListener('focusin',e=>{if(e.target.classList&&e.target.classList.contains('sr-select'))e.target.select();});
 function getAllExercises(){return Object.values(CAT_EXERCISES).flat();}
 
 // Rebuilds a schedule from the days stored on a finalized program, so the printed
@@ -3505,10 +3582,15 @@ function toggleSchedColumn(d){
   _paintScheduleEditor();
 }
 
+/* Every way out of the editor -- Save Schedule, Cancel, Reset to Automatic,
+   Escape -- lands at the top of the page, where Print / Save PDF is (owner,
+   2026-12-21: "I don't want to scroll"). Save used to scroll down to the
+   schedule page instead, and Cancel left the page wherever it was. */
 function closeScheduleEditor(){
   const el=document.getElementById('sched-editor-overlay');
   if(el)el.style.display='none';
   _schedDraft=null;
+  window.scrollTo(0,0);
 }
 
 function saveScheduleEdit(){
@@ -3518,8 +3600,6 @@ function saveScheduleEdit(){
   closeScheduleEditor();
   if(unchanged)return;
   _renderPrintSheet(chosen,_schedFromDays(chosen,draft,true));
-  const page=document.getElementById('print-schedule');
-  if(page)page.scrollIntoView({block:'start'});
 }
 
 // Throws away the hand edits and runs the system's own schedule again, with
