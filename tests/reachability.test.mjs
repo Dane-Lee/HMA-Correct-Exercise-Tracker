@@ -8,6 +8,11 @@
 // a sheet takes one exercise per job. SELECTION-AUDIT.md in the suite has each
 // one and the recommended fix.
 //
+// Since the owner's D1 (2026-12-16) exercises that do the same job rotate, and
+// the rotation is seeded by the record. So every call here gets its own seed,
+// as every real record does; with one fixed seed the rotation would always
+// land the same way and this test would see only one exercise per job.
+//
 // This is a ratchet. A NEW unreachable exercise fails, so adding an exercise
 // the planner can never pick is caught the day it is added. An exercise on the
 // list below that becomes reachable also fails, so the list only shrinks and
@@ -27,25 +32,17 @@ assert.ok(start > 0 && end > start, "could not locate the planner block");
 const { suggestPlan, CAT_EXERCISES, MOVEMENT_FAULTS } =
   new Function(`${html.slice(start, end)}; return { suggestPlan, CAT_EXERCISES, MOVEMENT_FAULTS };`)();
 
-// Waiting on the owner's decision (SELECTION-AUDIT.md, 2026-11-23). Remove an
-// entry when it becomes reachable; never add one to make this test pass.
-const AWAITING = {
-  b1: "Single Leg Balance",
-  b6: "Monster Walk",
-  b7: "Single Leg Clock Balance",
-  b8: "Single Leg Forward Balance",
+// Waiting on the owner's decision. Empty since D1-D5 landed (2026-12-21): the
+// rotation reached all 21 that the 2026-11-23 audit found never chosen. Remove
+// an entry when it becomes reachable; never add one to make this test pass.
+const AWAITING = {};
+
+// Never suggested, by the owner's choice (D1, 2026-12-16): they stay in the
+// library to tick by hand. Cross Over Jumps is a jump-and-land, not a walk;
+// no observation points at the hamstrings. The planner must never pick these.
+const HAND_PICK_ONLY = {
   b9: "Cross Over Jumps",
-  t5: 'Prone Scapular Retraction "T"',
-  t9: 'Prone Scapular Retraction "I"',
-  co5: "Anti Rotation Squat",
-  co7: "Rotation Lunge",
-  c2: "Cervical Side Bending",
-  // Moved to a new group 2026-12-21 (owner). Each now does the same job as an
-  // exercise listed ahead of it there -- Hip Flexor Stretch, Single Leg Squat,
-  // Scapular Retraction "Y" -- which wins every tie until D1's rotation lands.
-  s2: "Kneeling Hip Flexor Stretch",
-  b4: "Single Leg Sit to Stand",
-  t4: 'Prone Scapular Retraction "W"',
+  co6: "Hamstring Stretch",
 };
 
 const KEYS = ["lunge", "sld", "shoulder", "trunk", "cervical"];
@@ -56,18 +53,19 @@ const NAME = Object.fromEntries(Object.values(CAT_EXERCISES).flat().map((e) => [
 
 function reachable() {
   const seen = new Set();
+  let call = 0;
   // One movement alone: every score pair, every fault combination, no quality
   // or one, hypermobile or not.
   for (const key of KEYS) for (const fs of subsets(MOVEMENT_FAULTS[key].map((f) => f.id)))
     for (const [left, right] of ROWS) for (const isHyper of [false, true]) for (const q of [[], ...QUAL.map((x) => [x])])
-      suggestPlan([{ key, left, right, isHyper, faultIds: fs, quality: q }])[key].ids.forEach((id) => seen.add(id));
+      suggestPlan([{ key, left, right, isHyper, faultIds: fs, quality: q }], { seed: `m${call++}` })[key].ids.forEach((id) => seen.add(id));
   // Whole sheets, where one movement's pick pushes another's to its next
   // choice. Seeded, so the same code always gives the same answer.
   let seed = 11; const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
   for (let n = 0; n < 30000; n++) {
     const entries = KEYS.map((key) => ({ key, left: 1 + Math.floor(rnd() * 3), right: 1 + Math.floor(rnd() * 3), isHyper: rnd() < 0.1,
       faultIds: MOVEMENT_FAULTS[key].map((f) => f.id).filter(() => rnd() < 0.3), quality: QUAL.filter(() => rnd() < 0.12) }));
-    const plan = suggestPlan(entries);
+    const plan = suggestPlan(entries, { seed: `s${n}` });
     KEYS.forEach((k) => plan[k].ids.forEach((id) => seen.add(id)));
   }
   return seen;
@@ -76,9 +74,11 @@ function reachable() {
 test("every exercise can be chosen, apart from the ones awaiting a decision", () => {
   const seen = reachable();
   const never = Object.keys(NAME).filter((id) => !seen.has(id));
-  const fresh = never.filter((id) => !(id in AWAITING));
+  const fresh = never.filter((id) => !(id in AWAITING) && !(id in HAND_PICK_ONLY));
   assert.deepEqual(fresh.map((id) => `${id} ${NAME[id]}`), [],
     "no input can choose these: give each one a way in (SELECTION-AUDIT.md) rather than adding it to AWAITING");
   const fixed = Object.keys(AWAITING).filter((id) => seen.has(id));
   assert.deepEqual(fixed.map((id) => `${id} ${AWAITING[id]}`), [], "these can be chosen now: take them off AWAITING");
+  const picked = Object.keys(HAND_PICK_ONLY).filter((id) => seen.has(id));
+  assert.deepEqual(picked.map((id) => `${id} ${HAND_PICK_ONLY[id]}`), [], "hand-pick only, by his choice: the planner must not suggest these");
 });

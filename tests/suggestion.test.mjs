@@ -16,19 +16,18 @@ const html = readFileSync(fileURLToPath(new URL("../index.html", import.meta.url
 
 // Everything from the suggestion tables through the parallel maps, evaluated
 // together so the functions see the consts they close over.
-const start = html.indexOf("// ── MOBILITY-FOCUSED SUGGESTIONS");
-const hyperStart = html.indexOf("const HYPER_SUGGEST=");
+const start = html.indexOf("// ── WHAT EACH MOVEMENT GETS FROM ITS SCORE ALONE");
 const end = html.indexOf("function faultIdAt(");
-assert.ok(hyperStart > 0 && start > 0 && end > start, "could not locate the library block");
+assert.ok(start > 0 && end > start, "could not locate the library block");
 
-const block = html.slice(Math.min(hyperStart, start), end)
+const block = html.slice(start, end)
   // IMAGE_REGISTRY and DEFAULT_IMAGES sit in the middle and are irrelevant here,
   // but harmless — they evaluate to plain data.
   ;
 
 const api = new Function(
   `${block}; return { suggestForMovement, suggestPlan, coverKey, poolFor, EX_TYPE, EX_STAGE,
-     EXERCISE_TARGETS, EXERCISE_CATEGORY, CAT_EXERCISES, MOBILITY_SUGGEST, HYPER_SUGGEST,
+     EXERCISE_TARGETS, EXERCISE_CATEGORY, CAT_EXERCISES, SCORE_ORDER,
      RESTORE_TYPES, BUILD_TYPES, FAULT_IMPAIRMENT, MODIFIER_FAULTS, MOVEMENT_FAULTS };`,
 )();
 const { suggestForMovement, suggestPlan, coverKey, EX_TYPE, EX_STAGE, EXERCISE_TARGETS,
@@ -226,9 +225,11 @@ const cervRom = suggestForMovement("cervical", 1, 1, false, ["cerv-rom"]);
 assert.ok(cervRom.ids.length, "a cervical ROM limit must still find restore-phase work");
 
 // A lunge fault reaching an ankle exercise that lives in the sld category.
+// There are two calf stretches since D4 (2026-12-16), and they rotate.
+const CALF = new Set(["s1", "s10"]);
 const footFlat = suggestForMovement("lunge", 1, 1, false, ["lunge-foot-flat"]);
-assert.ok(footFlat.ids.includes("s1"),
-  "a heel-rise fault should reach the calf/ankle stretch even though it lives under sld");
+assert.ok(footFlat.ids.some((id) => CALF.has(id)),
+  "a heel-rise fault should reach a calf/ankle stretch even though both live under sld");
 
 // --- severity still sets the phase; faults choose within it (owner Q3) ------
 const valgusRestricted = suggestForMovement("sld", 1, 1, false, ["sld-knee-valgus"]);
@@ -312,10 +313,11 @@ for (let mask = 0; mask < (1 << lungeFaults.length); mask++) {
     { key: "sld", left: 1, right: 1, faultIds: ["sld-knee-valgus"] },
   ]);
   const all = [...plan.lunge.ids, ...plan.sld.ids];
-  assert.equal(all.filter((id) => id === "s1").length, 1, "the calf stretch appears once");
+  const calf = all.filter((id) => CALF.has(id));
+  assert.equal(calf.length, 1, "a calf stretch appears once");
   assert.ok(plan.lunge.ids.length >= 2, "lunge still gets its stretch and its activation pick");
   assert.ok(plan.lunge.ids.some((id) => RESTORE_TYPES.includes(EX_TYPE[id])), "lunge takes a different stretch");
-  assert.ok(plan.lunge.covered.some((c) => c.byId === "s1"), "lunge says the calf stretch covers it");
+  assert.ok(plan.lunge.covered.some((c) => c.byId === calf[0]), "lunge says the calf stretch covers it");
 }
 
 // --- the worse movement gets first claim on a shared need --------------------
@@ -324,7 +326,7 @@ for (let mask = 0; mask < (1 << lungeFaults.length); mask++) {
     { key: "lunge", left: 1, right: 1, faultIds: ["lunge-foot-flat"] },
     { key: "sld", left: 1, right: 2, faultIds: ["sld-foot-roll"] },
   ]);
-  assert.ok(plan.sld.ids.includes("s1"), "SL Dip is asymmetric, so it picks first and keeps the calf stretch");
+  assert.ok(plan.sld.ids.some((id) => CALF.has(id)), "SL Dip is asymmetric, so it picks first and keeps the calf stretch");
 }
 
 // --- across many sheets: never two picks for the same area the same way -------
