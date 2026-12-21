@@ -284,9 +284,12 @@ for (let mask = 0; mask < (1 << lungeFaults.length); mask++) {
 
 // ===================== one sheet, not five lists (2026-11-17) ==============
 
-// --- the owner's example: two hip flexor stretches from two movements --------
-// Lunge takes the hip flexor stretch; SL Dip, 1/1 so it has a second stretch to
-// choose, must take something else and say what already covers it.
+// --- the owner's example: two hip flexor stretches --------------------------
+// On 2026-11-17 one was Lunge's and one Single Leg Dip's, and SL Dip had to say
+// Lunge already covered it. Since 2026-12-21 both are Lunge's (Kneeling Hip
+// Flexor Stretch moved there, owner), so the rule is checked where it now
+// bites: Lunge at 1/1 wants two stretches and takes ONE hip flexor stretch.
+// The covered-by note is still pinned by the calf-stretch case below.
 {
   const plan = suggestPlan([
     { key: "lunge", left: 1, right: 1 },
@@ -295,8 +298,9 @@ for (let mask = 0; mask < (1 << lungeFaults.length); mask++) {
   const flexorStretches = [...plan.lunge.ids, ...plan.sld.ids]
     .filter((id) => coverKey(id) === "hip-flexors::lengthen");
   assert.equal(flexorStretches.length, 1, "one hip flexor stretch on the sheet, not two");
-  assert.ok(plan.sld.covered.some((c) => c.target === "hip-flexors" && c.byMovement === "lunge"),
-    "and its reasoning names the Lunge stretch that covers it");
+  assert.ok(plan.lunge.ids.includes(flexorStretches[0]), "and it is Lunge's");
+  assert.equal(plan.lunge.ids.filter((id) => ["flexibility", "mobility"].includes(EX_TYPE[id])).length, 2,
+    "Lunge still gets its two stretches, the second a different area");
 }
 
 // --- a covered need frees the pick for a different one ----------------------
@@ -354,16 +358,26 @@ for (let mask = 0; mask < (1 << lungeFaults.length); mask++) {
 // the ticked qualities decide the kind; the count and the limits stay.
 {
   const dyn = ["dynamic stabilization"];
+  const setAside = [];
   for (const [row, want] of Object.entries(TABLE)) {
     const [L, R] = row.split("/").map(Number);
     for (const k of KEYS) {
       const got = suggestForMovement(k, L, R, false, [], undefined, dyn);
       const slots = Object.values(want).reduce((a, b) => a + b, 0) || 1;   // a ticked 3/3 gets one
       assert.ok(got.ids.length <= slots, `${k} ${row} + Dynamic Stabilization: ${got.ids.length} picks, table allows ${slots}`);
-      for (const id of got.ids) assert.equal(EX_TYPE[id], "dynamic stabilization", `${k} ${row}: ${id} is not the ticked quality`);
       if (L <= 1) lowLoadOnly(`${k} ${row} + Dynamic Stabilization`, got.ids);
+      // Nothing of the ticked kind fits: the score decides, and the reason says so.
+      if (got.qualityUnanswered?.length) { setAside.push(`${k} ${row}`); assert.match(got.reason, /set aside/); continue; }
+      for (const id of got.ids) assert.equal(EX_TYPE[id], "dynamic stabilization", `${k} ${row}: ${id} is not the ticked quality`);
     }
   }
+  // Only Lunge at a 1, and Cervical. Since 2026-12-21 (owner) Bird Dog and
+  // Thread the Needle are Trunk Rotation's. Bird Dog was Lunge's only low-load
+  // Dynamic Stabilization exercise (High Step Up and Medial Stabilization Lunge
+  // are loaded, never for a 1); Thread the Needle was Cervical's only one.
+  const expectSetAside = Object.keys(TABLE).flatMap((row) =>
+    [...(row.startsWith("1/") ? [`lunge ${row}`] : []), `cervical ${row}`]);
+  assert.deepEqual(setAside.sort(), expectSetAside.sort(), "where Dynamic Stabilization is set aside");
   const his = suggestForMovement("sld", 1, 1, false, [], undefined, dyn);
   assert.ok(his.ids.length >= 1 && his.ids.length <= 3, `his case gets a few picks, not half the section: ${his.ids}`);
   assert.ok(!his.ids.includes("b9"), "no Cross Over Jumps at a score of 1");

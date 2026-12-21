@@ -1557,19 +1557,19 @@ MOVEMENTS.forEach(m=>{scores[m.key]=[{val:null,pain:false},{val:null,pain:false}
 
 // ── STABILITY-FOCUSED SWAPS (for hypermobility) ──────────────────
 const HYPER_SUGGEST={
-  lunge:  ['l4','l6','l7','l9'],
-  sld:    ['s3','s4','s6','s5','s7'],
-  shoulder:['sh3','sh4','sh5','sh7','sh8'],
-  trunk:  ['t6','t8','t7','t4','t5'],
+  lunge:  ['l4','l9'],
+  sld:    ['s3','s4','s6','s5','s7','l7'],
+  shoulder:['sh3','sh4','sh5','sh7','sh8','t4','t5'],
+  trunk:  ['t6','t8','t7','l6'],
   cervical:['c5','c7','c8','c4']
 };
 
 // ── MOBILITY-FOCUSED SUGGESTIONS (default, for low scorers) ──────
 const MOBILITY_SUGGEST={
-  lunge:   ['l1','l2','l3'],
-  sld:     ['s1','s2','s9','b1','b2'],
-  shoulder:['sh1','sh2','sh9'],
-  trunk:   ['t1','t2','t3','co1','co2'],
+  lunge:   ['l1','l2','l3','s2'],
+  sld:     ['s1','s9','b1','b2'],
+  shoulder:['sh1','sh2','sh9','t3'],
+  trunk:   ['t1','t2','co1','co2'],
   cervical:['c1','c2','c3']
 };
 
@@ -1874,7 +1874,9 @@ function suggestPlan(entries){
   /* A TICKED QUALITY THE LIBRARY CANNOT ANSWER FOLLOWS THE SCORE. Cervical has
      no Strength exercise, Lunge and Single Leg Dip no Mobility, Shoulder no
      Static Stabilization, and Trunk's only Strength exercise is loaded, so not
-     for a 1. Until 2026-11-23 ticking one of those emptied the movement: a
+     for a 1. Since the regroup (owner, 2026-12-21) Cervical has no Dynamic
+     Stabilization exercise (Thread the Needle moved to Trunk) and Lunge none
+     for a 1 (Bird Dog moved to Trunk). Until 2026-11-23 ticking one of those emptied the movement: a
      Cervical 1/1 with Strength ticked got nothing at all, and its ⓘ blamed the
      rest of the sheet. Only when nothing at all fits; a quality that fills some
      of its picks keeps them (one Dynamic Stabilization exercise for a 1 on the
@@ -2011,23 +2013,22 @@ const DEFAULT_IMAGES={
 const EXERCISES={
   lunge:{label:'Lunges',exercises:[
     {id:'l1',name:'Hip Flexor Stretch',inst:'Lie on your back on a table at a 45° angle, with one leg hanging off the side.\nLet that leg hang until you feel a stretch in the front of your hip.',sets:'2x30 sec hold each side'},
+    {id:'s2',name:'Kneeling Hip Flexor Stretch',inst:'Kneel on one knee, with your front knee bent to 90°.\nPush your hips forward.\nRaise the arm on the kneeling side overhead.\nYou should feel a stretch in the front of the hip on the kneeling side.',sets:'2x30 sec hold each side'},
     {id:'l2',name:'Pigeon Stretch',inst:'Stand facing a table.\nRaise leg, bend knee, and place lower leg on edge of table.\nSlowly lean forward until you feel a stretch in the outside of your hip.',sets:'2x30 sec hold each side'},
     {id:'l3',name:'Reverse Lunge',inst:'Stand tall with your hands behind your head.\nStep one foot back and bend both knees to about 90°.\nDrive through your front foot and bring your back foot forward to stand.',sets:'3x10 each side'},
     {id:'l4',name:'Wall Squat',inst:'Stand with your back against a wall, feet shoulder-width apart.\nSlide down the wall until your knees are bent to about 90°.\nPress through your heels to rise back up.',sets:'3x30 sec hold'},
     {id:'l5',name:'High Step Up',inst:'Place a Bosu ball in front of you, curved side up.\nStep up onto it with one foot and drive your other knee up toward the ceiling.\nKeep your abdominals tight.\nStep back down and repeat with the other leg.',sets:'3x10 each side'},
-    {id:'l6',name:'Bird Dog',inst:'Start on your hands and knees with your back flat.\nRaise one arm forward and the opposite leg back until both are parallel to the floor.\nLower them and switch sides.',sets:'3x10 each side'},
-    {id:'l7',name:'Single Leg Squat',inst:'Stand facing away from a chair.\nLift one leg off the floor.\nSlowly bend your hip and knee to lower toward the edge of the chair.\nPress through your heel to stand back up.',sets:'3x10 each side'},
     {id:'l8',name:'Medial Stabilization Lunge',inst:'Anchor a band at knee height to your side.\nStep forward with the leg farther from the band and loop the band just under that knee.\nBend both knees to about 90°, then stand back up.',sets:'3x10 each side'},
     {id:'l9',name:'Gluteal Isometric',inst:'Stand with one side a few inches from a wall.\nRaise the leg nearest the wall so your hip and knee are bent to 90°.\nTurn that thigh slightly outward so your knee presses into the wall.\nHold.',sets:'3x10 sec hold each side'}
   ]},
   sld:{label:'Single Leg Dip',exercises:[
     {id:'s1',name:'Half Kneeling Calf Stretch',inst:'Kneel on one knee with the leg to stretch in front.\nPlace your hands on your front knee.\nPush that knee forward without lifting your heel until you feel a stretch in the back of your lower leg.',sets:'2x30 sec hold each side'},
-    {id:'s2',name:'Kneeling Hip Flexor Stretch',inst:'Kneel on one knee, with your front knee bent to 90°.\nPush your hips forward.\nRaise the arm on the kneeling side overhead.\nYou should feel a stretch in the front of the hip on the kneeling side.',sets:'2x30 sec hold each side'},
     {id:'s3',name:'Bridge',inst:'Lie on your back with your knees bent.\nSqueeze your glutes and lift your hips off the floor.\nStop when your hips line up with your knees and shoulders, then lower slowly.',sets:'3x10-15'},
     {id:'s4',name:'Bridge Marches',inst:'Lie on your back with your knees bent and lift into a bridge.\nHolding your hips up, lift one foot off the floor, then the other.\nKeep your hips level.',sets:'3x10 each side'},
     {id:'s5',name:'Single Leg Stance',inst:'Stand with a chair in front of you for balance.\nRaise one leg, and raise the opposite arm straight up by your ear.\nHold your balance.',sets:'3x30 sec each side'},
     {id:'s6',name:'Fire Hydrants',inst:'Start on your hands and knees.\nKeeping your knee bent at 90°, raise one leg out to the side.\nSqueeze your glute at the top, then lower slowly.',sets:'3x15 each side'},
     {id:'s7',name:'Wide Stance Walking',inst:'Place a band around your ankles.\nBend slightly at your hips and knees.\nStep one foot forward and out past shoulder width against the band.\nBring your other foot up to meet it.',sets:'3x10 steps'},
+    {id:'l7',name:'Single Leg Squat',inst:'Stand facing away from a chair.\nLift one leg off the floor.\nSlowly bend your hip and knee to lower toward the edge of the chair.\nPress through your heel to stand back up.',sets:'3x10 each side'},
     /* s8 'Single Leg Balance Clock' retired 2026-08-20 — duplicate of b7 'Single Leg
        Clock Balance' (same sets, type, target and category; both surfaced in the same
        sld picker). ID is retired, not reused. */
@@ -2036,9 +2037,13 @@ const EXERCISES={
   shoulder:{label:'Shoulder Reach',exercises:[
     {id:'sh1',name:'Doorway Pec Stretch',inst:'Stand in a doorway.\nRaise your arms to shoulder height, elbows bent to 90°, forearms on the door frame.\nShift your weight forward until you feel a stretch across your chest.',sets:'2x30 sec'},
     {id:'sh2',name:'Overhead Tricep Stretch',inst:'Raise one arm and reach down your back, elbow pointing up.\nUse your other hand to gently press that elbow down.\nHold when you feel a stretch in the back of your arm.',sets:'2x30 sec each side'},
+    {id:'t3',name:'Standing Lat Stretch',inst:'Place your hands on a table or counter in front of you, arms straight.\nStep back and keep your back flat.\nLower your chest toward the floor between your arms.',sets:'2x30 sec'},
     {id:'sh3',name:'Wall Push Up',inst:'Place your hands on a wall with your arms straight.\nBrace your abdominals.\nBend your elbows to lower your body toward the wall.\nPress back out.',sets:'3x15'},
     {id:'sh4',name:'Ball on Wall Stabilization',inst:'Face a wall and hold a small ball against it with your arm straight.\nKeep pressing the ball into the wall.\nMove your arm up and down, then in small circles both ways.',sets:'3x20 sec each arm'},
     {id:'sh5',name:'Scapular Retraction "Y"',inst:'Lie on your stomach with your arms overhead in a Y, palms down.\nPull your shoulder blades back and down.\nRaise your arms toward the ceiling, then lower slowly.',sets:'3x12'},
+    {id:'t4',name:'Prone Scapular Retraction "W"',inst:'Lie on your stomach with your arms in a W, elbows bent and palms down.\nSqueeze your shoulder blades together.\nLift your arms off the floor, then lower slowly.',sets:'3x12'},
+    {id:'t5',name:'Prone Scapular Retraction "T"',inst:'Lie on your stomach with your arms straight out to the sides in a T, palms down.\nSqueeze your shoulder blades together.\nLift your arms off the floor, then lower slowly.',sets:'3x12'},
+    {id:'t9',name:'Prone Scapular Retraction "I"',inst:'Lie on your stomach with your arms straight overhead in an I, thumbs up.\nSqueeze your shoulder blades together.\nLift your arms off the floor, then lower slowly.',sets:'3x12'},
     {id:'sh6',name:'Pass Through',inst:'Hold a band with your hands wider than shoulder-width.\nKeeping your arms straight, bring the band up over your head and down behind your back toward your hips.\nReturn the same way.',sets:'3x10'},
     {id:'sh7',name:'Bow and Arrow',inst:'Hold a band in both hands.\nRaise one arm straight out in front of you.\nPull the other end back, like drawing a bow.\nKeep both arms level.',sets:'3x12 each side'},
     {id:'sh8',name:'Wall Walks',inst:'Loop a band around your arms just above the wrists.\nPlace your forearms on the wall, elbows bent to 90°.\nPress your arms apart against the band.\nWalk your hands up the wall one at a time, then back down.',sets:'3x5 up-down cycles'},
@@ -2047,10 +2052,7 @@ const EXERCISES={
   trunk:{label:'Trunk Rotation',exercises:[
     {id:'t1',name:'Child Pose with Cross Reach',inst:'Start on your hands and knees, knees wide and big toes touching.\nSit back toward your heels and bow forward.\nReach one arm under your body and across to the other side as far as you can, palm up.',sets:'2x30 sec each side'},
     {id:'t2',name:'Side Lying T-Spine Rotation',inst:'Lie on your side with your knees bent and your arms straight out in front.\nRaise your top arm up and over to the other side.\nLet your chest and head turn with it.\nKeep your legs still.',sets:'3x10 each side'},
-    {id:'t3',name:'Standing Lat Stretch',inst:'Place your hands on a table or counter in front of you, arms straight.\nStep back and keep your back flat.\nLower your chest toward the floor between your arms.',sets:'2x30 sec'},
-    {id:'t4',name:'Prone Scapular Retraction "W"',inst:'Lie on your stomach with your arms in a W, elbows bent and palms down.\nSqueeze your shoulder blades together.\nLift your arms off the floor, then lower slowly.',sets:'3x12'},
-    {id:'t5',name:'Prone Scapular Retraction "T"',inst:'Lie on your stomach with your arms straight out to the sides in a T, palms down.\nSqueeze your shoulder blades together.\nLift your arms off the floor, then lower slowly.',sets:'3x12'},
-    {id:'t9',name:'Prone Scapular Retraction "I"',inst:'Lie on your stomach with your arms straight overhead in an I, thumbs up.\nSqueeze your shoulder blades together.\nLift your arms off the floor, then lower slowly.',sets:'3x12'},
+    {id:'c9',name:'Thread the Needle with Extension',inst:'Start on your hands and knees.\nBrace your abdominals and lift one arm straight out to the side, palm down.\nSlowly bring your arm back down.',sets:'3x10 each side'},
     {id:'t6',name:'Short Arc Rotation',inst:'Anchor a band in a door and face the door.\nWrap the band around your back and hold it with both hands at the opposite shoulder.\nSlowly turn your upper body back and forth in a short arc.\nKeep your hips still.',sets:'3x10 each direction'},
     {id:'t7',name:'Diagonal Extension "Sword"',inst:'Anchor a band up high and stand sideways to it.\nHold the band in the hand nearest the anchor, above your head.\nKeeping your elbow straight, pull your arm down and across your body.\nReturn slowly.',sets:'3x12 each side'},
     {id:'t8',name:'Diagonal Chop',inst:'Anchor a band above you and to one side.\nHold the handle with both hands.\nTwist your upper body and pull the band down diagonally across your body.\nReturn slowly.',sets:'3x12 each side'}
@@ -2063,8 +2065,7 @@ const EXERCISES={
     {id:'c5',name:'Isometric Cervical Retraction',inst:'Stand with your back against a wall and a towel behind your head.\nPress your head back into the wall and hold.\nYour head should not move.',sets:'3x10-second holds'},
     {id:'c6',name:'Cervical Rotation with Ball',inst:'Face a wall and hold a ball against it with your forehead, at face height.\nTurn your head all the way to one side, letting the ball roll.\nThen turn all the way to the other side.',sets:'3x10 each side'},
     {id:'c7',name:'Isometric Cervical Rotation',inst:'Place your fingers on the side of your forehead.\nTry to turn your head toward your fingers, but resist with your hand.\nYour head should stay still.',sets:'3x10-second holds each side'},
-    {id:'c8',name:'Isometric Cervical Side Bending',inst:'Place two fingers on your temple.\nPush your head to the side with your fingers.\nResist with your neck so your head does not move.',sets:'3x10-second holds each side'},
-    {id:'c9',name:'Thread the Needle with Extension',inst:'Start on your hands and knees.\nBrace your abdominals and lift one arm straight out to the side, palm down.\nSlowly bring your arm back down.',sets:'3x10 each side'}
+    {id:'c8',name:'Isometric Cervical Side Bending',inst:'Place two fingers on your temple.\nPush your head to the side with your fingers.\nResist with your neck so your head does not move.',sets:'3x10-second holds each side'}
   ]}
 };
 
@@ -2085,6 +2086,7 @@ const CORE_EX=[
   {id:'co2',name:'Dead Bug',inst:'Lie on your back with your hips and knees bent to 90° and your arms up over your chest.\nLower one arm overhead while straightening the opposite leg, without touching the floor.\nBring them back and switch sides.',sets:'3x10 each side'},
   {id:'co3',name:'Pelvic Tilt',inst:'Lie on your back with your knees bent.\nTighten your abdominals and tilt your pelvis into the floor.\nOnly your hips should move.',sets:'3x10'},
   {id:'co4',name:'Superman',inst:'Lie on your stomach with your arms straight out in front.\nLift your head, chest, one arm and the opposite leg.\nLower and switch sides.',sets:'3x10 each side'},
+    {id:'l6',name:'Bird Dog',inst:'Start on your hands and knees with your back flat.\nRaise one arm forward and the opposite leg back until both are parallel to the floor.\nLower them and switch sides.',sets:'3x10 each side'},
   {id:'co5',name:'Anti Rotation Squat',inst:'Anchor a band to your side at hip height.\nHold it with both hands at your chest.\nPress the band straight out without letting it turn you.\nKeeping your arms out, squat down and stand back up.',sets:'3x10 each side'},
   {id:'co6',name:'Hamstring Stretch',inst:'Lie on your back with a belt around the foot of the leg to stretch.\nKeeping your knee as straight as you can, lift your leg up and back.\nPull gently on the belt to increase the stretch.',sets:'2x30 sec each side'},
   {id:'co7',name:'Rotation Lunge',inst:'Stand holding a small ball.\nStep forward into a lunge and push the ball out in front of you.\nTwist your body over your front leg, then return to center.',sets:'3x10 each side'}
@@ -2139,11 +2141,11 @@ const EXERCISE_TARGETS={
   co1:'core-anterior',co2:'core-anterior',co3:'lumbar-mobility',co4:'posterior-chain',co5:'core-rotation',co6:'hamstrings',co7:'core-rotation'
 };
 const EXERCISE_CATEGORY={
-  l1:'lunge',l2:'lunge',l3:'lunge',l4:'lunge',l5:'lunge',l6:'lunge',l7:'lunge',l8:'lunge',l9:'lunge',
-  s1:'sld',s2:'sld',s3:'sld',s4:'sld',s5:'sld',s6:'sld',s7:'sld',s9:'sld',
+  l1:'lunge',l2:'lunge',l3:'lunge',l4:'lunge',l5:'lunge',l6:'trunk',l7:'sld',l8:'lunge',l9:'lunge',
+  s1:'sld',s2:'lunge',s3:'sld',s4:'sld',s5:'sld',s6:'sld',s7:'sld',s9:'sld',
   sh1:'shoulder',sh2:'shoulder',sh3:'shoulder',sh4:'shoulder',sh5:'shoulder',sh6:'shoulder',sh7:'shoulder',sh8:'shoulder',sh9:'shoulder',
-  t1:'trunk',t2:'trunk',t3:'trunk',t4:'trunk',t5:'trunk',t6:'trunk',t7:'trunk',t8:'trunk',t9:'trunk',
-  c1:'cervical',c2:'cervical',c3:'cervical',c4:'cervical',c5:'cervical',c6:'cervical',c7:'cervical',c8:'cervical',c9:'cervical',
+  t1:'trunk',t2:'trunk',t3:'shoulder',t4:'shoulder',t5:'shoulder',t6:'trunk',t7:'trunk',t8:'trunk',t9:'shoulder',
+  c1:'cervical',c2:'cervical',c3:'cervical',c4:'cervical',c5:'cervical',c6:'cervical',c7:'cervical',c8:'cervical',c9:'trunk',
   b1:'sld',b2:'sld',b3:'sld',b4:'sld',b5:'sld',b6:'sld',b7:'sld',b8:'sld',b9:'sld',
   co1:'trunk',co2:'trunk',co3:'trunk',co4:'trunk',co5:'trunk',co6:'trunk',co7:'trunk'
 };

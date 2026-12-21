@@ -30,7 +30,6 @@ const { suggestPlan, CAT_EXERCISES, MOVEMENT_FAULTS } =
 // Waiting on the owner's decision (SELECTION-AUDIT.md, 2026-11-23). Remove an
 // entry when it becomes reachable; never add one to make this test pass.
 const AWAITING = {
-  l3: "Reverse Lunge",
   b1: "Single Leg Balance",
   b6: "Monster Walk",
   b7: "Single Leg Clock Balance",
@@ -41,6 +40,12 @@ const AWAITING = {
   co5: "Anti Rotation Squat",
   co7: "Rotation Lunge",
   c2: "Cervical Side Bending",
+  // Moved to a new group 2026-12-21 (owner). Each now does the same job as an
+  // exercise listed ahead of it there -- Hip Flexor Stretch, Single Leg Squat,
+  // Scapular Retraction "Y" -- which wins every tie until D1's rotation lands.
+  s2: "Kneeling Hip Flexor Stretch",
+  b4: "Single Leg Sit to Stand",
+  t4: 'Prone Scapular Retraction "W"',
 };
 
 const KEYS = ["lunge", "sld", "shoulder", "trunk", "cervical"];
