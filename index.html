@@ -799,6 +799,11 @@ h3,h4,.total-label,.ex-cat-header,.lib-name{font-family:var(--font-sub);font-wei
 .badge-high{background:rgb(var(--bad-tint));color:rgb(var(--accent-deep))}
 .badge-mod{background:rgb(var(--warn-tint));color:#7a5b00}
 .badge-low{background:rgb(var(--ok-tint));color:rgb(var(--ok))}
+.cad-pain{border:0;font-family:inherit;cursor:pointer;white-space:nowrap}
+.cad-pain-list{margin:0;font-size:.68rem}
+.cad-pain-list>div{padding:10px 0;border-top:1px solid var(--rim)}
+.cad-pain-list dt{font-weight:700}
+.cad-pain-list dd{margin:3px 0 0;color:var(--tx2)}
 .badge-hyper{background:rgb(var(--hyper-tint));color:rgb(var(--hyper))}
 /* A warning badge on a record row. Named for what it does, not for what it used
    to carry: this was `.badge-oa` until osteoarthritis left the estate on
@@ -2639,7 +2644,7 @@ function buildScoreGrid(){
         ${QUALITY_TYPES.map(q=>`<label class="focus-label"><input type="checkbox" id="focus-cb-${m.key}-${q.replace(/\s/g,'-')}" onchange="toggleQuality('${m.key}','${q}',this.checked)"> ${QUALITY_LABELS[q]}</label>`).join('')}
       </div>
     </div>`).join('');
-  document.getElementById('f-date').valueAsDate=new Date();
+  document.getElementById('f-date').value=isoDay(new Date());
 }
 
 function toggleHyper(key){
@@ -2857,7 +2862,7 @@ function clearForm(){
   const ps=document.getElementById('f-plan'),pa=document.getElementById('f-pa');
   ps.value='No';ps.disabled=false;ps.className='';pa.value='No';pa.disabled=false;pa.className='';
   const pd=document.getElementById('f-pa-done');pd.value='No';pd.disabled=true;
-  document.getElementById('f-date').valueAsDate=new Date();
+  document.getElementById('f-date').value=isoDay(new Date());
   document.getElementById('pain-flag').classList.remove('visible');
   document.getElementById('hyper-summary').classList.remove('visible');
   MOVEMENTS.forEach(m=>{
@@ -2957,8 +2962,9 @@ function sortRecords(arr){
     else if(sortCol==='type'){av=typeLabel(a.type);bv=typeLabel(b.type);}
     else if(sortCol==='score'||sortCol==='risk'){av=a.total??0;bv=b.total??0;}
     else if(sortCol==='flags'){
-      av=(a.hypermobile?MOVEMENTS.filter(m=>a.hypermobile[m.key]).length:0);
-      bv=(b.hypermobile?MOVEMENTS.filter(m=>b.hypermobile[m.key]).length:0);
+      // A Cadence pain report outranks any number of hypermobile movements.
+      av=(suitePain[a.id]?.length||0)*10+(a.hypermobile?MOVEMENTS.filter(m=>a.hypermobile[m.key]).length:0);
+      bv=(suitePain[b.id]?.length||0)*10+(b.hypermobile?MOVEMENTS.filter(m=>b.hypermobile[m.key]).length:0);
     }else if(sortCol==='followup'){
       av=a.followup&&a.date?new Date(a.date).getTime()+parseInt(a.followup)*7*24*3600*1000:0;
       bv=b.followup&&b.date?new Date(b.date).getTime()+parseInt(b.followup)*7*24*3600*1000:0;
@@ -3006,6 +3012,27 @@ function oneLightHtml(program,l){
 // The suite's four lights per employee (owner, 2026-11-03: "Both"), keyed by
 // record id; null until the suite answers, and always null off this machine.
 let suiteRowLights=null;
+// Pain an employee reported in Cadence and nobody has resolved there yet, newest
+// first, keyed by record id (owner, 2026-10-14). Read from the suite each time and
+// never saved on the record, so resolving it in the Pain Queue clears it here. It
+// changes neither the program nor the referral.
+let suitePain={};
+const painDay=r=>r.date?localDay(r.date).toLocaleDateString():'No date';
+function painFlagHtml(r){
+  const p=suitePain[r.id];
+  if(!p||!p.length)return'';
+  const all=p.map(x=>`${painDay(x)}: ${x.exercise}, ${x.kind}`).join(' \u00b7 ');
+  return`<button type="button" class="badge badge-high cad-pain" id="cad-pain-${r.id}" onclick="showCadencePain('${r.id}')" title="Pain reported in Cadence. ${escHtml(all)}" aria-label="Pain reported in Cadence. ${escHtml(all)}">\u2691 Pain ${painDay(p[0])}${p.length>1?` +${p.length-1}`:''}</button>`;
+}
+function showCadencePain(id){
+  const r=records.find(x=>x.id===id),p=suitePain[id];
+  if(!r||!p)return;
+  _findFrom='cad-pain-'+id;
+  const el=_findingsOverlay(`${escHtml(r.name)}: Pain Reported In Cadence`,`<dl class="cad-pain-list">${p.map(x=>
+    `<div><dt>${escHtml(x.exercise)}</dt><dd>${escHtml(x.kind)} \u00b7 ${painDay(x)}</dd></div>`).join('')}</dl>`,
+    `<button class="btn btn-outline" onclick="closeFindingsEditor()">Close</button>`);
+  el.querySelector('button').focus();
+}
 const ROW_PROGRAMS=[['assess','HMA-Manual'],['records','HMA Tracker'],['deliver','HMA Cadence'],['jobs','HMA Overlay']];
 function rowLightHtml(r){
   const four=suiteRowLights&&suiteRowLights[r.id];
@@ -3018,7 +3045,7 @@ function refreshSuiteRowLights(){
   if(!here||typeof fetch!=='function')return;
   fetch('/api/suite/status',{credentials:'same-origin',headers:{Accept:'application/json'}})
     .then(res=>res.ok?res.json():null)
-    .then(j=>{suiteRowLights=j&&j.employees||null;renderTable();})
+    .then(j=>{suiteRowLights=j&&j.employees||null;suitePain=j&&j.pain_reports||{};renderTable();})
     .catch(()=>{});
 }
 if(typeof window!=='undefined')window.addEventListener('focus',refreshSuiteRowLights);
@@ -3035,7 +3062,7 @@ function renderTable(){
     const fu=r.followup&&r.date?getFuDate(r.date,parseInt(r.followup)):'—';
     const hyperMvmts=r.hypermobile?MOVEMENTS.filter(m=>r.hypermobile[m.key]).map(m=>m.label.split(' ')[0]):[];
     const hyperBadge=hyperMvmts.length?`<span class="badge badge-hyper" title="Hypermobility: ${hyperMvmts.join(', ')}">⬡ ${hyperMvmts.length}</span>`:'';
-    const flagsCell=hyperBadge||'—';
+    const flagsCell=[painFlagHtml(r),hyperBadge].filter(Boolean).join(' ')||'—';
     // A plan cannot reach Cadence without a badge #, so flag its absence here --
     // while the gap is still cheap to fix -- rather than at plan issue.
     const noBadge=`<span class="badge badge-warn" style="font-size:.59rem;margin-left:5px" title="No badge number. Required before a plan can be sent to Cadence.">no badge #</span>`;
@@ -3059,7 +3086,20 @@ function renderTable(){
   }).join('');
 }
 
-function getFuDate(d,w){const dt=new Date(d);dt.setDate(dt.getDate()+w*7);return dt.toLocaleDateString();}
+/* Dates are YYYY-MM-DD, a day with no time. new Date('2026-12-17') reads that as
+   midnight UTC, which is the evening of the 16th here, so every follow-up showed
+   a day early until 2026-12-31. localDay reads it as that day here, and isoDay
+   writes a local day back. tests/dates.test.mjs runs both in a US time zone. */
+function localDay(d){return new Date(d+'T00:00:00');}
+function isoDay(dt){return[dt.getFullYear(),dt.getMonth()+1,dt.getDate()].map((n,i)=>String(n).padStart(i?2:4,'0')).join('-');}
+function getFuDate(d,w){const dt=localDay(d);dt.setDate(dt.getDate()+w*7);return dt.toLocaleDateString();}
+// The re-test is in MONTHS. A month too short for the day gives its last day.
+function getRetestDay(d,months){
+  const dt=localDay(d),day=dt.getDate();
+  dt.setMonth(dt.getMonth()+parseInt(months,10));
+  if(dt.getDate()!==day)dt.setDate(0);
+  return dt;
+}
 
 // ---- Cadence plan payload (contract v1) ------------------------------------
 // Built here and pasted into Cadence-Admin, which holds the employee's key,
@@ -3070,13 +3110,17 @@ const CADENCE_MOVEMENT={lunge:'lunge',sld:'single_leg_dip',shoulder:'shoulder_re
 const PAYLOAD_SCHEMA_VERSION=1;
 const TRACKER_SOURCE_VERSION='1.1.0';
 
-// Cadence wants concrete dates; the Tracker stores follow-up and re-test as weeks.
+// Cadence wants concrete dates; the Tracker stores the follow-up in weeks and the
+// re-test in months (until 2026-12-31 the re-test went out as weeks).
 function _isoPlusWeeks(dateStr,weeks){
   const w=parseInt(weeks,10);
   if(!dateStr||isNaN(w))return null;
-  const dt=new Date(dateStr+'T00:00:00');
+  const dt=localDay(dateStr);
   dt.setDate(dt.getDate()+w*7);
-  return dt.toISOString().split('T')[0];
+  return isoDay(dt);
+}
+function _isoPlusMonths(dateStr,months){
+  return dateStr&&!isNaN(parseInt(months,10))?isoDay(getRetestDay(dateStr,months)):null;
 }
 
 // Filename only. Bundled art lives at /images/<file>; a provider-uploaded data URL
@@ -3142,7 +3186,7 @@ function buildPlanPayload(rec){
       assessment_type:typeLabel(rec.type)||'Initial',
       total_score:typeof rec.total==='number'?rec.total:null,
       follow_up_date:_isoPlusWeeks(rec.date,rec.followup),
-      reassessment_date:_isoPlusWeeks(rec.date,rec.retest),
+      reassessment_date:_isoPlusMonths(rec.date,rec.retest),
       notes:rec.notes||''
     },
     schedule:{work_days:(prog.work_days||SCHED_WORK_DAYS).slice(),session_budget_sec:prog.session_budget_sec||SESSION_BUDGET_SEC},
@@ -3193,7 +3237,7 @@ function openExerciseBuilderById(id){const r=records.find(x=>x.id===id);if(r)ope
 function openExerciseBuilder(rec){
   currentEmpForSheet=rec;
   document.getElementById('ex-emp-name').value=rec?rec.name:'';
-  document.getElementById('ex-date').value=rec?rec.date:new Date().toISOString().split('T')[0];
+  document.getElementById('ex-date').value=rec?rec.date:isoDay(new Date());
   selectedExercises={};customSetsReps={};suggestedKeys={};hyperSuggestedKeys={};suggestionNotes={};
   restoredProgram=false;exCatOpen=null;
 
@@ -3416,7 +3460,7 @@ function findingsStrip(key){
   return`<div class="find-strip"><div class="find-chips">${chips||'<span class="find-none">No findings ticked</span>'}</div>
     <button type="button" class="btn btn-sm btn-outline" id="find-edit-${key}" aria-label="Edit findings, ${catLabel(key)}"${rec?'':' disabled title="Open an employee’s sheet from Employee Records first."'} onclick="openFindingsEditor('${key}')">Edit</button></div>`;
 }
-let _findKey=null;
+let _findKey=null,_findFrom=null; // the movement being edited; what gets the focus back on close
 function _findingsOverlay(title,body,buttons){
   let el=document.getElementById('findings-edit-overlay');
   if(!el){el=document.createElement('div');el.id='findings-edit-overlay';el.className='no-print';document.body.appendChild(el);
@@ -3428,7 +3472,7 @@ function _findingsOverlay(title,body,buttons){
 }
 function openFindingsEditor(key){
   const rec=currentEmpForSheet;if(!rec)return;
-  _findKey=key;
+  _findKey=key;_findFrom='find-edit-'+key;
   const obs=normalizeObservations(key,(rec.observations||{})[key]),quals=(rec.qualityFocus||{})[key]||[];
   const box=(kind,v,label,on)=>`<label class="find-box"><input type="checkbox" data-${kind}="${v}"${on?' checked':''}> ${escHtml(label)}</label>`;
   const el=_findingsOverlay(`${catLabel(key)} Findings`,`<div class="find-cols">
@@ -3440,7 +3484,7 @@ function openFindingsEditor(key){
 }
 function closeFindingsEditor(){
   const el=document.getElementById('findings-edit-overlay');if(el)el.style.display='none';
-  document.getElementById('find-edit-'+_findKey)?.focus();
+  document.getElementById(_findFrom)?.focus();
 }
 let _findBefore=null;
 function saveFindings(){
@@ -3943,7 +3987,7 @@ function _renderPrintSheet(chosen,sched){
       <div class="print-info-item"><div class="print-info-label">Company</div>${rec?.company||'ATI Worksite Solutions'}</div>
       <div class="print-info-item"><div class="print-info-label">Provider</div>${prov||'ATI Worksite Solutions'}</div>
       <div style="grid-column:span 2;text-align:center;padding:2px 0"><span style="display:inline-block;border-bottom:1px solid #333;padding:0 12px 2px"><div class="print-info-label">Follow-Up Assessment Date</div>${rec?.followup&&rec?.date?getFuDate(rec.date,parseInt(rec.followup)):'—'}</span></div>
-      <div style="grid-column:span 2;text-align:center;padding:2px 0"><span style="display:inline-block;border-bottom:1px solid #333;padding:0 12px 2px"><div class="print-info-label">Re-Assessment Date</div>${rec?.retest&&rec?.date?(()=>{const d=new Date(rec.date);d.setMonth(d.getMonth()+parseInt(rec.retest));return d.toLocaleDateString();})():'—'}</span></div>
+      <div style="grid-column:span 2;text-align:center;padding:2px 0"><span style="display:inline-block;border-bottom:1px solid #333;padding:0 12px 2px"><div class="print-info-label">Re-Assessment Date</div>${rec?.retest&&rec?.date?getRetestDay(rec.date,rec.retest).toLocaleDateString():'—'}</span></div>
       <div style="grid-column:span 4;text-align:center;padding:4px 0;font-size:13px;color:#444"><strong>Est. Session Time (longest day):</strong> ~${peakMin} min &nbsp;|&nbsp; <strong>Exercises:</strong> ${chosen.length}</div>
       ${rec?`<div style="grid-column:span 4;text-align:center;padding:4px 0"><span style="display:inline-block;border-bottom:2px solid #e4002b;padding:0 24px 4px"><div class="print-info-label" style="font-size:13px">HMA Score</div><span style="font-size:32px;font-weight:900;font-family:'Barlow Condensed',sans-serif;color:#000">${rec.total}<span style="font-size:18px;font-weight:400;color:#999">/15</span></span></span></div>`:''}
     </div>
@@ -4136,7 +4180,7 @@ function exportRecords(){
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');
   a.href=url;
-  a.download=`hma-records-${new Date().toISOString().split('T')[0]}.json`;
+  a.download=`hma-records-${isoDay(new Date())}.json`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

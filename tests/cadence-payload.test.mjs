@@ -9,7 +9,7 @@ import fs from "node:fs";
 import assert from "node:assert/strict";
 
 const html = fs.readFileSync(new URL("../index.html", import.meta.url), "utf8");
-const start = html.indexOf("const CADENCE_MOVEMENT=");
+const start = html.indexOf("function localDay(");
 const end = html.indexOf("function exportPlanForCadence(");
 assert.ok(start > 0 && end > start, "could not locate the payload-builder block");
 
@@ -88,9 +88,9 @@ for (const ex of p.exercises) {
   assert.ok(ex.days.every((d) => p.schedule.work_days.includes(d)), "days must fall inside work_days");
 }
 
-// 2. Weeks resolve to dates -- the Tracker stores counts, Cadence wants YYYY-MM-DD.
+// 2. Weeks, and months for the re-test, resolve to dates -- the Tracker stores counts, Cadence wants YYYY-MM-DD.
 assert.equal(p.assessment.follow_up_date, "2026-09-25", "6 weeks from the assessment");
-assert.equal(p.assessment.reassessment_date, "2026-09-11", "4 weeks from the assessment");
+assert.equal(p.assessment.reassessment_date, "2026-12-14", "4 months from the assessment");
 
 // 3. Overrides are per-assignment; the library default travels alongside.
 assert.equal(p.exercises[0].prescription_override, null, "unchanged dosage sends no override");
