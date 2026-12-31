@@ -878,6 +878,29 @@ h3,h4,.total-label,.ex-cat-header,.lib-name{font-family:var(--font-sub);font-wei
 .sr-sides.off .sr-side{cursor:not-allowed;pointer-events:none}
 .sr-step[disabled]{opacity:.45;cursor:not-allowed}
 
+/* ---------- FINDINGS ON THE BUILDER ---------- */
+.find-strip{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--panel);
+  border-bottom:1px solid var(--rim)}
+.find-chips{flex:1;display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.find-strip .btn{flex:none}
+.find-strip .btn[disabled]{opacity:.45;cursor:not-allowed}
+.find-chip{font-size:.59rem;line-height:1.4;padding:3px 10px;border-radius:var(--r-pill);
+  border:1px solid var(--rim);background:rgb(var(--surface));color:var(--tx)}
+.find-quality{font-weight:700}
+.find-none{font-size:.59rem;color:var(--tx2)}
+#findings-edit-overlay{position:fixed;inset:0;background:rgb(var(--brand) / .55);z-index:9999;
+  align-items:center;justify-content:center;display:none}
+.find-dialog{background:rgb(var(--surface));color:var(--tx);border:1px solid var(--rim);
+  border-radius:var(--r-card);padding:28px 32px;max-width:720px;width:90%;max-height:90vh;
+  overflow:auto;box-shadow:var(--shadow-card)}
+.find-title{font-size:.91rem;font-weight:700;margin-bottom:16px}
+.find-cols{display:grid;grid-template-columns:3fr 2fr;gap:12px 28px}
+.find-head{font-size:.59rem;font-weight:700;color:var(--tx2);margin-bottom:6px}
+.find-box{display:flex;align-items:flex-start;gap:9px;padding:6px 0;font-size:.64rem;line-height:1.35;cursor:pointer}
+.find-box input{width:18px;height:18px;margin:0;flex:none;accent-color:rgb(var(--accent));cursor:pointer}
+.find-text{font-size:.64rem;color:var(--tx2);margin:0}
+.find-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:22px}
+
 /* ---------- SUGGESTION CONFLICTS ---------- */
 .conflict-notice{background:rgb(var(--warn-tint));border:1px solid rgb(var(--warn));
   border-left:4px solid rgb(var(--warn));border-radius:var(--r-input);margin-bottom:14px;
@@ -2007,7 +2030,8 @@ function candidatesFor(need,slot,order){
    opts.seed: the rotation's seed (the record); opts.avoid: exercise ids on the
    person's last program, which a job's rotation puts last (D1) and a chain
    moves up from; opts.held: movements that scored lower than last time, whose
-   chains do not move up. */
+   chains do not move up. opts.only: plan just this movement, around the rest of
+   the sheet; opts.keep: {id: movement} for what is already on it. */
 function suggestPlan(entries,opts={}){
   const order=Object.values(CAT_EXERCISES).flat().map(e=>e.id);
   const needs=entries.map(e=>({...movementNeed(e.key,e.left,e.right,e.isHyper,e.faultIds,e.limit,e.quality),
@@ -2035,11 +2059,12 @@ function suggestPlan(entries,opts={}){
       Object.assign(n,describeNeed(n));
     }
   });
-  const turns=needs.map((n,i)=>({n,i})).filter(x=>x.n.slots.length)
+  const turns=needs.map((n,i)=>({n,i})).filter(x=>x.n.slots.length&&(!opts.only||x.n.key===opts.only))
     .sort((a,b)=>a.n.worst-b.n.worst||b.n.asymmetry-a.n.asymmetry
       ||b.n.targets.length-a.n.targets.length||a.i-b.i)
     .map(x=>x.n);
   const coveredBy={};   // coverKey -> {id, key}: the pick that covers it
+  Object.entries(opts.keep||{}).forEach(([id,key])=>{coveredBy[coverKey(id)]??={id,key};});
   const rounds=Math.max(0,...turns.map(n=>n.slots.length));
   for(let r=0;r<rounds;r++)for(const need of turns){
     const slot=need.slots[r];
@@ -2430,7 +2455,7 @@ function scoredLower(rec,last){
 /* An assessment record to the builder's suggested sheet: what is selected, and
    why, per movement. Everything reaches the sheet through suggestPlan, Quality
    Focus included, so every rule there holds for every pick. */
-function planForRecord(rec,all=(typeof records!=='undefined'?records:[])){
+function planForRecord(rec,all=(typeof records!=='undefined'?records:[]),{only,keep}={}){
   const selected={}, suggested={}, hyperSuggested={}, notes={};
   const hyper=rec.hypermobile||{};
   const entries=[];
@@ -2455,7 +2480,7 @@ function planForRecord(rec,all=(typeof records!=='undefined'?records:[])){
   // Planned together, so one movement's pick can answer another's need. The
   // record seeds the rotation, so reopening the builder gives the same sheet.
   const plan=suggestPlan(entries,{seed:rec.id||rec.name||'',avoid:lastProgramIds(rec,all),
-    held:scoredLower(rec,lastProgramRecord(rec,all))});
+    held:scoredLower(rec,lastProgramRecord(rec,all)),only,keep});
   entries.forEach(({key,isHyper})=>{
     const out=plan[key];
     out.ids.forEach(id=>selected[id]=true);
@@ -2841,6 +2866,12 @@ function clearForm(){
   document.getElementById('risk-desc').textContent='Score movements above';document.getElementById('total-display').className='total-display';
 }
 
+// Puts one movement's findings into the form, boxes included.
+function setFormFindings(key,obs,quals){
+  observations[key]=normalizeObservations(key,obs);qualityFocus[key]=[...(quals||[])];
+  MOVEMENT_FAULTS[key].forEach(f=>{const cb=document.getElementById(`obs-cb-${key}-${f.id}`);if(cb)cb.checked=f.id in observations[key];});
+  QUALITY_TYPES.forEach(q=>{const cb=document.getElementById(`focus-cb-${key}-${q.replace(/\s/g,'-')}`);if(cb)cb.checked=qualityFocus[key].includes(q);});
+}
 function editRecord(id){
   const r=records.find(x=>x.id===id);if(!r)return;editingId=id;_findingsAsked=false;
   document.getElementById('form-title').textContent='Edit Assessment';
@@ -2860,12 +2891,7 @@ function editRecord(id){
   // After the scores, which decide whether it can be set at all.
   const pdone=document.getElementById('f-pa-done');if(!pdone.disabled)pdone.value=r.pa_done||'No';
   const rObs=r.observations||{};const rQF=r.qualityFocus||{};
-  MOVEMENTS.forEach(m=>{
-    observations[m.key]={};qualityFocus[m.key]=[];
-    const norm=normalizeObservations(m.key,rObs[m.key]);
-    Object.keys(norm).forEach(i=>{observations[m.key][i]=norm[i];const cb=document.getElementById(`obs-cb-${m.key}-${i}`);if(cb)cb.checked=true;});
-    (rQF[m.key]||[]).forEach(q=>{qualityFocus[m.key].push(q);const cb=document.getElementById(`focus-cb-${m.key}-${q.replace(/\s/g,'-')}`);if(cb)cb.checked=true;});
-  });
+  MOVEMENTS.forEach(m=>setFormFindings(m.key,rObs[m.key],rQF[m.key]));
   showTab('new');
 }
 function deleteRecord(id){if(!confirm('Delete this record?'))return;records=records.filter(r=>r.id!==id);saveRecords();renderTable();}
@@ -3240,7 +3266,7 @@ function buildExerciseUI(){
      could show a selected exercise with no ⓘ at all, and the ⓘ that explained it
      sat on a different section. Now both ⓘs say so. */
   const away={},hosted={};
-  if(!restoredProgram)Object.entries(suggestionNotes).forEach(([m,n])=>(n.ids||[]).forEach(id=>{
+  Object.entries(suggestionNotes).forEach(([m,n])=>(n.ids||[]).forEach(id=>{
     const c=EXERCISE_CATEGORY[id];if(!c||c===m)return;
     (away[m]=away[m]||[]).push(id);(hosted[c]=hosted[c]||[]).push({id,by:m});}));
   document.getElementById('ex-categories').innerHTML=cats.map(({key,data})=>{
@@ -3249,8 +3275,6 @@ function buildExerciseUI(){
     let headerClass='', headerLabel=data.label;
     if(isHyper){headerClass='hyper-suggested';headerLabel+=` &nbsp;⬡ Stability Focus (Hypermobility)`;}
     else if(isMobility){headerClass='suggested';headerLabel+=` &nbsp;⚑ Auto-suggested`;}
-    const qfPrefs=(currentEmpForSheet?.qualityFocus||{})[key]||[];
-    if(qfPrefs.length)headerLabel+=` &nbsp;◈ ${qfPrefs.map(q=>QUALITY_LABELS[q]).join(', ')}`;
     // Why this movement got what it got. A suggestion the EIS cannot interrogate
     // is one they have to either trust blindly or ignore; neither is useful.
     // Behind an ⓘ on the header (DESIGN-RULES rule 2), not under it -- and so
@@ -3258,7 +3282,7 @@ function buildExerciseUI(){
     const note=suggestionNotes[key];
     let why='';
     const bits=[];
-    if(note&&!restoredProgram){
+    if(note){
       bits.push(note.reason);
       const fromScore=(note.ids||[]).filter(id=>note.sources?.[id]==='score');
       if(note.driver==='faults'&&note.targets?.length){
@@ -3292,6 +3316,7 @@ function buildExerciseUI(){
         <span>${headerLabel}${why}</span>
         <span class="ex-chev" aria-hidden="true">▸</span>
       </summary>
+      ${findingsStrip(key)}
       <div class="ex-grid">${data.exercises.map(ex=>{
         return`<div class="ex-item ${selectedExercises[ex.id]?'selected':''}" onclick="toggleEx('${ex.id}')" id="exitem-${ex.id}">
           <div class="ex-check">${selectedExercises[ex.id]?'✓':''}</div>
@@ -3324,6 +3349,102 @@ function resetToSuggestions(){
   const i=records.findIndex(r=>r.id===rec.id);
   if(i>-1){delete records[i].program;saveRecords();currentEmpForSheet=records[i];renderTable();}
   openExerciseBuilder(currentEmpForSheet);
+}
+/* ── Findings on the builder (owner, 2026-12-31) ───────────────────────────
+   Each movement's findings and qualities sit under its heading, above the
+   exercises they are for, with an Edit button (design/findings-on-builder,
+   option A). Changing them saves the record, then asks whether to adjust the
+   exercises. Yes re-picks that movement only: every other movement's exercises,
+   hand-ticked ones included, and every typed dose stay. */
+function findingsStrip(key){
+  const rec=currentEmpForSheet;
+  const obs=Object.keys(normalizeObservations(key,(rec?.observations||{})[key]));
+  const quals=(rec?.qualityFocus||{})[key]||[];
+  const chips=[...obs.map(id=>`<span class="find-chip">${escHtml(faultLabel(key,id))}</span>`),
+    ...quals.map(q=>`<span class="find-chip find-quality">◈ ${escHtml(QUALITY_LABELS[q]||q)}</span>`)].join('');
+  return`<div class="find-strip"><div class="find-chips">${chips||'<span class="find-none">No findings ticked</span>'}</div>
+    <button type="button" class="btn btn-sm btn-outline" id="find-edit-${key}" aria-label="Edit findings, ${catLabel(key)}"${rec?'':' disabled title="Open an employee’s sheet from Employee Records first."'} onclick="openFindingsEditor('${key}')">Edit</button></div>`;
+}
+let _findKey=null;
+function _findingsOverlay(title,body,buttons){
+  let el=document.getElementById('findings-edit-overlay');
+  if(!el){el=document.createElement('div');el.id='findings-edit-overlay';el.className='no-print';document.body.appendChild(el);
+    el.addEventListener('keydown',e=>{if(e.key==='Escape')closeFindingsEditor();});}
+  el.style.display='flex';
+  el.innerHTML=`<div class="find-dialog" role="dialog" aria-modal="true" aria-labelledby="find-title">
+    <div class="find-title" id="find-title">${title}</div>${body}<div class="find-actions">${buttons}</div></div>`;
+  return el;
+}
+function openFindingsEditor(key){
+  const rec=currentEmpForSheet;if(!rec)return;
+  _findKey=key;
+  const obs=normalizeObservations(key,(rec.observations||{})[key]),quals=(rec.qualityFocus||{})[key]||[];
+  const box=(kind,v,label,on)=>`<label class="find-box"><input type="checkbox" data-${kind}="${v}"${on?' checked':''}> ${escHtml(label)}</label>`;
+  const el=_findingsOverlay(`${catLabel(key)} Findings`,`<div class="find-cols">
+      <div><div class="find-head">Observations</div>${MOVEMENT_FAULTS[key].map(f=>box('obs',f.id,f.label,f.id in obs)).join('')}</div>
+      <div><div class="find-head">Quality Focus</div>${QUALITY_TYPES.map(q=>box('quality',q,QUALITY_LABELS[q],quals.includes(q))).join('')}</div>
+    </div>`,`<button class="btn btn-outline" onclick="closeFindingsEditor()">Cancel</button>
+    <button class="btn btn-red" onclick="saveFindings()">Save</button>`);
+  el.querySelector('input').focus();
+}
+function closeFindingsEditor(){
+  const el=document.getElementById('findings-edit-overlay');if(el)el.style.display='none';
+  document.getElementById('find-edit-'+_findKey)?.focus();
+}
+let _findBefore=null;
+function saveFindings(){
+  const key=_findKey,rec=currentEmpForSheet,el=document.getElementById('findings-edit-overlay');
+  const had=normalizeObservations(key,(rec.observations||{})[key]),hadQ=(rec.qualityFocus||{})[key]||[];
+  const ids=[...el.querySelectorAll('[data-obs]:checked')].map(b=>b.dataset.obs);
+  // A quality this list does not offer (HMA Manual has its own words) is kept.
+  const quals=[...hadQ.filter(q=>!QUALITY_TYPES.includes(q)),...[...el.querySelectorAll('[data-quality]:checked')].map(b=>b.dataset.quality)];
+  const same=(a,b)=>a.length===b.length&&a.every(x=>b.includes(x));
+  if(same(ids,Object.keys(had))&&same(quals,hadQ)){closeFindingsEditor();return;}
+  _findBefore=rec;
+  // The wording ticked at the time stays with a finding that was already there.
+  const obs=Object.fromEntries(ids.map(id=>[id,had[id]||faultLabel(key,id)]));
+  const next={...rec,observations:{...rec.observations,[key]:obs},qualityFocus:{...rec.qualityFocus,[key]:quals}};
+  const i=records.findIndex(r=>r.id===rec.id);
+  if(i>-1){records[i]=next;saveRecords();renderTable();}
+  currentEmpForSheet=next;
+  // The same record open in the assessment form must not save the old ones back.
+  if(editingId===rec.id)setFormFindings(key,obs,quals);
+  buildExerciseUI();
+  // Pain is a referral: there is nothing to re-pick.
+  if(next.scores[key].some(s=>s.val===0)){closeFindingsEditor();return;}
+  _findingsOverlay('Adjust the Exercises?',`<p class="find-text">${catLabel(key)} findings are saved. Re-pick only its exercises to match?</p>`,
+    `<button class="btn btn-outline" onclick="closeFindingsEditor()">No, Keep Them</button>
+     <button class="btn btn-red" id="find-yes" onclick="adjustForFindings()">Yes, Adjust</button>`);
+  document.getElementById('find-yes').focus();
+}
+function adjustForFindings(){
+  const key=_findKey;
+  const p=repickMovement(key,_findBefore,currentEmpForSheet,selectedExercises,suggestionNotes);
+  selectedExercises=p.selected;
+  if(p.note)suggestionNotes[key]=p.note;else delete suggestionNotes[key];
+  const hyper=!!(currentEmpForSheet.hypermobile||{})[key],any=!!p.note?.ids.length;
+  delete suggestedKeys[key];delete hyperSuggestedKeys[key];
+  if(any)(hyper?hyperSuggestedKeys:suggestedKeys)[key]=true;
+  // Show what changed, including a pick listed under another movement.
+  if(exCatOpen)[key,...(p.note?.ids||[]).map(id=>EXERCISE_CATEGORY[id])].forEach(c=>{exCatOpen[c]=true;});
+  resolvedConflicts=[];
+  buildExerciseUI();
+  closeFindingsEditor();
+}
+/* One movement planned again around the rest of the sheet. An exercise belongs
+   to the movement that chose it, which can be another section's (a neck finding
+   answered with a trunk stretch); one nobody chose belongs to its own section.
+   A reopened program has no notes, so who chose what is worked out by planning
+   the record as it was. */
+function repickMovement(key,before,rec,selected,notes){
+  const was=planForRecord(before).notes,owner={};
+  MOVEMENTS.forEach(({key:k})=>((notes[k]||was[k])?.ids||[]).forEach(id=>{owner[id]??=k;}));
+  const keep={};
+  Object.keys(selected).forEach(id=>{const k=owner[id]||EXERCISE_CATEGORY[id];if(k!==key)keep[id]=k;});
+  const p=planForRecord(rec,undefined,{only:key,keep});
+  const out={};
+  [...Object.keys(keep),...(p.notes[key]?.ids||[])].forEach(id=>{out[id]=true;});
+  return{selected:out,note:p.notes[key]};
 }
 /* ── Sets / Reps / Side (owner, 2026-12-21) ─────────────────────────────────
    The builder edits sets, reps and side in separate boxes, and they are saved
