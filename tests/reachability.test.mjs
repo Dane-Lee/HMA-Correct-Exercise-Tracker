@@ -68,6 +68,18 @@ function reachable() {
     const plan = suggestPlan(entries, { seed: `s${n}` });
     KEYS.forEach((k) => plan[k].ids.forEach((id) => seen.add(id)));
   }
+  // Follow-Ups. Upper chain steps are reached only by moving up from the last
+  // program (owner, 2026-12-31), so the same person comes back, up to 5 visits.
+  for (let n = 0; n < 3000; n++) {
+    const entries = KEYS.map((key) => ({ key, left: 1 + Math.floor(rnd() * 3), right: 1 + Math.floor(rnd() * 3),
+      faultIds: MOVEMENT_FAULTS[key].map((f) => f.id).filter(() => rnd() < 0.3), quality: QUAL.filter(() => rnd() < 0.12) }));
+    let avoid = null;
+    for (let v = 0; v < 5; v++) {
+      const plan = suggestPlan(entries, { seed: `f${n}-${v}`, avoid });
+      avoid = new Set(KEYS.flatMap((k) => plan[k].ids));
+      avoid.forEach((id) => seen.add(id));
+    }
+  }
   return seen;
 }
 

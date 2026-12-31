@@ -6,6 +6,9 @@
 //   same sheet. Different people get different exercises. A Follow-Up or
 //   Re-Assessment prefers one the person did not have last time, found by
 //   badge number.
+//   Since 2026-12-31 (owner: "the score decides") this holds between stretches and
+//   between different chains. Steps of one progression chain follow the score and
+//   the last program instead: tests/chains.test.mjs.
 // - D2: one list per movement (SCORE_ORDER) decides what a movement gets from
 //   its score alone, in the order he approved.
 //
@@ -27,9 +30,9 @@ const end = html.indexOf("const QUALITY_TYPES=");
 assert.ok(start > 0 && end > start, "could not locate the planner block");
 const {
   suggestPlan, planForRecord, lastProgramIds, SCORE_ORDER, HAND_PICK_ONLY, NO_ROTATE,
-  rotGroup, KIND_OF_TYPE, EX_TYPE, EX_STAGE, EXERCISE_CATEGORY, CAT_EXERCISES,
+  CHAIN_AT, rotGroup, KIND_OF_TYPE, EX_TYPE, EX_STAGE, EXERCISE_CATEGORY, CAT_EXERCISES,
 } = new Function(`${html.slice(start, end)}; return { suggestPlan, planForRecord, lastProgramIds,
-  SCORE_ORDER, HAND_PICK_ONLY, NO_ROTATE, rotGroup, KIND_OF_TYPE, EX_TYPE, EX_STAGE,
+  SCORE_ORDER, HAND_PICK_ONLY, NO_ROTATE, CHAIN_AT, rotGroup, KIND_OF_TYPE, EX_TYPE, EX_STAGE,
   EXERCISE_CATEGORY, CAT_EXERCISES };`)();
 
 const KEYS = ["lunge", "sld", "shoulder", "trunk", "cervical"];
@@ -72,8 +75,10 @@ test("the same record always gets the same sheet; different records differ", () 
     assert.equal(sheet(suggestPlan(plain(L, R), { seed: "rec-1" })), sheet(suggestPlan(plain(L, R), { seed: "rec-1" })),
       `${L}/${R}: the same seed gave two sheets`);
   }
-  const distinct = new Set(Array.from({ length: 60 }, (_, i) => sheet(suggestPlan(plain(2, 2), { seed: `rec-${i}` }))));
-  assert.ok(distinct.size >= 20, `60 people at 2/2 got only ${distinct.size} different sheets`);
+  // At 1/1, where the stretches are. With nothing ticked a 2/2 has only two
+  // sheets now: the score decides its steps, and it has no stretches to rotate.
+  const distinct = new Set(Array.from({ length: 60 }, (_, i) => sheet(suggestPlan(plain(1, 1), { seed: `rec-${i}` }))));
+  assert.ok(distinct.size >= 15, `60 people at 1/1 got only ${distinct.size} different sheets`);
 });
 
 test("rotation changes which exercise does a job, never which jobs or how many", () => {
@@ -94,12 +99,13 @@ test("a Follow-Up prefers, within each job, what the person did not have last ti
     for (const k of KEYS) for (const id of before[k].ids) {
       const job = Object.values(SCORE_ORDER[k]).flat().find((j) => j.includes(id));
       if (!job || job.length < 2) continue;            // nothing to swap to
+      if (CHAIN_AT[id]) continue;                      // moves up instead (chains.test.mjs)
       assert.ok(!after[k].ids.includes(id), `${L}/${R} ${k}: ${id} came back although its job has others`);
       assert.ok(after[k].ids.some((x) => job.includes(x)), `${L}/${R} ${k}: the job of ${id} was dropped`);
       checked++;
     }
   }
-  assert.ok(checked > 50, `only ${checked} swaps were checked`);
+  assert.ok(checked >= 40, `only ${checked} swaps were checked`);
 });
 
 // ---- finding the person's last program -------------------------------------

@@ -867,15 +867,16 @@ h3,h4,.total-label,.ex-cat-header,.lib-name{font-family:var(--font-sub);font-wei
   min-width:0;outline:none}
 .sets-reps-input.sr-sets{flex:0 0 2.4em;width:2.4em;text-align:center}
 .sets-reps-input:focus{border-bottom-width:2px;padding-bottom:2px}
-.sr-sides{display:inline-flex;border:1px solid rgb(var(--accent) / .55);border-radius:6px;overflow:hidden}
-.sr-side{border:none;background:transparent;color:var(--tx2);font-family:inherit;font-size:.56rem;
+.sr-sides,.sr-steps{display:inline-flex;border:1px solid rgb(var(--accent) / .55);border-radius:6px;overflow:hidden}
+.sr-side,.sr-step{border:none;background:transparent;color:var(--tx2);font-family:inherit;font-size:.56rem;
   font-weight:700;padding:3px 8px;cursor:pointer;white-space:nowrap}
-.sr-side+.sr-side{border-left:1px solid rgb(var(--accent) / .55)}
+.sr-side+.sr-side,.sr-step+.sr-step{border-left:1px solid rgb(var(--accent) / .55)}
 .sr-side[aria-checked="true"]{background:rgb(var(--accent));color:#fff}
 /* Not done one side at a time: shown, but off (DESIGN-RULES §5). The reason is
    the group's tooltip; pointer-events lets the hover reach it past the buttons. */
 .sr-sides.off{opacity:.45}
 .sr-sides.off .sr-side{cursor:not-allowed;pointer-events:none}
+.sr-step[disabled]{opacity:.45;cursor:not-allowed}
 
 /* ---------- SUGGESTION CONFLICTS ---------- */
 .conflict-notice{background:rgb(var(--warn-tint));border:1px solid rgb(var(--warn));
@@ -1799,6 +1800,59 @@ function rotHash(seed,id){
   for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}
   return h>>>0;
 }
+/* ── Progression chains (owner, 2026-12-21: "Approve them all") ─────────────
+   Each chain is one job at rising demand, easiest first, inside one movement.
+   Why each is drawn as it is: PROGRESSION-CHAINS-DRAFT.md in the suite. An
+   exercise is in one chain at most, so Up and Down always mean one thing.
+
+   Three uses:
+   1. Up / Down on a selected exercise in the builder (stepExercise).
+   2. THE SCORE DECIDES THE STEP (owner, 2026-12-31). A 1 starts on the first
+      step. A 2 starts one step up in low-load work, and on the first loaded
+      step in loaded work. This replaces the D1 rotation between steps of one
+      chain: a 1 used to get the harder step about half the time. The rotation
+      still decides between different chains and between stretches.
+   3. A Follow-Up moves up a step from the person's last program, never down,
+      and never past what the score allows (a 1 gets no loaded step). A movement
+      that scored lower than last time does not move up: the score decides. */
+const CHAINS=[
+  // Lunge
+  ['l4','l3','l5'],['l9','l8'],
+  // Single leg dip
+  ['s3','s4'],['s6','s7'],['b4','l7'],['s5','b1','b3','b7','b8','b9'],['b2','b5','b6'],
+  // Shoulder reach
+  ['t4','t5','sh5','t9'],['sh4','sh8'],
+  // Trunk rotation
+  ['t2','c9'],['co8','co5','t6','t7','t8','co7'],['co2','co1'],['l6','co4'],
+  // Cervical rotation
+  ['c4','c5'],
+];
+const CHAIN_AT={};
+CHAINS.forEach((ids,chain)=>ids.forEach((id,step)=>{CHAIN_AT[id]={chain,step};}));
+// The next exercise up (dir 1) or down (dir -1) its chain; null at the end or
+// for an exercise in no chain.
+function chainStep(id,dir){const at=CHAIN_AT[id];return at?CHAINS[at.chain][at.step+dir]||null:null;}
+
+/* Of the exercises that fit a pick, keep one step per chain and job. moved, if
+   given, collects {id: the last program's exercise} for each that moves up. */
+function keepChainSteps(fits,need,moved){
+  const groups={};
+  fits.forEach(id=>{const at=CHAIN_AT[id];if(at)(groups[`${at.chain}|${rotGroup(id)}`]??=[]).push(id);});
+  const drop=new Set();
+  Object.values(groups).forEach(ids=>{
+    ids.sort((a,b)=>CHAIN_AT[a].step-CHAIN_AT[b].step);
+    const chain=CHAINS[CHAIN_AT[ids[0]].chain];
+    let i=need.lowLoad||EX_STAGE[ids[0]]==='integrate'?0:Math.min(1,ids.length-1);
+    const had=need.held?.has(EXERCISE_CATEGORY[ids[0]])?-1:chain.findLastIndex(id=>need.avoid?.has(id));
+    if(had>=0){
+      const next=ids.findIndex(id=>CHAIN_AT[id].step>had);
+      i=Math.max(i,next<0?ids.length-1:next);
+      if(moved&&CHAIN_AT[ids[i]].step>had)moved[ids[i]]=chain[had];
+    }
+    ids.forEach((id,n)=>{if(n!==i)drop.add(id);});
+  });
+  return fits.filter(id=>!drop.has(id));
+}
 // Where an exercise's job sits in this movement's list for its kind of pick
 // (SCORE_ORDER); 999 when the movement does not list it.
 function scoreRank(key,id){
@@ -1916,7 +1970,9 @@ function fitsSlot(id,slot,need){
    stage the slot does not prefer comes only after all of those.
    The last word is the rotation (D1): a job keeps its place, and which of its
    exercises does it goes to the person's own order, an exercise not on their
-   last program first. */
+   last program first. Exercises in a progression chain do not rotate: one step
+   of each chain is a candidate at all (keepChainSteps), and one that moves up
+   from the last program goes ahead of the movement's list. */
 function candidatesFor(need,slot,order){
   const rank=id=>scoreRank(need.key,id);
   const own=id=>EXERCISE_CATEGORY[id]===need.key?0:1;
@@ -1927,11 +1983,12 @@ function candidatesFor(need,slot,order){
   const fresh=id=>need.avoid?.has(id)?1:0;
   const rot=(a,b)=>jobAt(a)-jobAt(b)||fresh(a)-fresh(b)||rotHash(need.seed||'',a)-rotHash(need.seed||'',b);
   const off=id=>slot.stage&&KIND_OF_TYPE[EX_TYPE[id]]==='strengthen'&&EX_STAGE[id]!==slot.stage?1:0;
-  const fits=order.filter(id=>!HAND_PICK_ONLY.has(id)&&fitsSlot(id,slot,need));
+  const fits=keepChainSteps(order.filter(id=>!HAND_PICK_ONLY.has(id)&&fitsSlot(id,slot,need)),need,need.moved);
+  const up=id=>need.moved?.[id]?0:1;
   const fromFaults=fits.filter(id=>w(id))
-    .sort((a,b)=>w(b)-w(a)||seen(a)-seen(b)||own(a)-own(b)||rank(a)-rank(b)||rot(a,b));
+    .sort((a,b)=>w(b)-w(a)||seen(a)-seen(b)||own(a)-own(b)||up(a)-up(b)||rank(a)-rank(b)||rot(a,b));
   const fromScore=fits.filter(id=>!w(id)&&own(id)===0&&(slot.quality||rank(id)<999))
-    .sort((a,b)=>seen(a)-seen(b)||rank(a)-rank(b)||rot(a,b));
+    .sort((a,b)=>seen(a)-seen(b)||up(a)-up(b)||rank(a)-rank(b)||rot(a,b));
   const all=[...fromFaults.map(id=>({id,src:'faults'})),...fromScore.map(id=>({id,src:'score'}))];
   return[...all.filter(c=>!off(c.id)),...all.filter(c=>off(c.id))];
 }
@@ -1940,7 +1997,9 @@ function candidatesFor(need,slot,order){
    one per movement that can be prescribed for (pain is the caller's to
    exclude). Returns, per movement, the exercises it contributes and why.
    opts.seed: the rotation's seed (the record); opts.avoid: exercise ids on the
-   person's last program, which a job's rotation puts last (D1). */
+   person's last program, which a job's rotation puts last (D1) and a chain
+   moves up from; opts.held: movements that scored lower than last time, whose
+   chains do not move up. */
 function suggestPlan(entries,opts={}){
   const order=Object.values(CAT_EXERCISES).flat().map(e=>e.id);
   const needs=entries.map(e=>({...movementNeed(e.key,e.left,e.right,e.isHyper,e.faultIds,e.limit,e.quality),
@@ -1950,7 +2009,7 @@ function suggestPlan(entries,opts={}){
   // which exercise does a job never changes which job comes first.
   const groupFirst={};
   order.forEach((id,i)=>{const g=rotGroup(id);if(!(g in groupFirst))groupFirst[g]=i;});
-  needs.forEach(n=>{n.tightSheet=tightSheet;n.seed=String(opts.seed??'');n.avoid=opts.avoid||null;n.groupFirst=groupFirst;});
+  needs.forEach(n=>{n.tightSheet=tightSheet;n.seed=String(opts.seed??'');n.avoid=opts.avoid||null;n.held=opts.held||null;n.moved={};n.groupFirst=groupFirst;});
   /* A TICKED QUALITY THE LIBRARY CANNOT ANSWER FOLLOWS THE SCORE. Cervical has
      no Strength exercise, Lunge and Single Leg Dip no Mobility, Shoulder no
      Static Stabilization, and Trunk's only Strength exercise is loaded, so not
@@ -2016,6 +2075,7 @@ function suggestPlan(entries,opts={}){
   needs.forEach(n=>{out[n.key]={ids:n.picked,phase:n.phase,row:n.row,asymmetry:n.asymmetry,worseSide:n.worseSide,
     reason:n.reason+fewer(n),driver:n.picked.some(id=>n.sources[id]==='faults')?'faults':'severity',
     sources:n.sources,targets:n.targets,modifiers:n.modifiers,covered:n.covered,quality:n.quality,
+    movedUp:n.picked.filter(id=>n.moved[id]).map(id=>({id,from:n.moved[id]})),held:!!n.held?.has(n.key),
     qualityUnanswered:n.qualityUnanswered||[],slots:n.slots.map(s=>s.kind)};});
   return out;
 }
@@ -2331,14 +2391,31 @@ function faultLabel(key,id){
    other, so the same person is found by badge number: the latest earlier record
    with that badge and a saved program. No badge, an Initial, or nothing
    earlier: null, and the rotation alone decides. */
-function lastProgramIds(rec,all){
+function lastProgramRecord(rec,all){
   const badge=String(rec?.badge||'').trim();
   if(!badge||!rec.type||rec.type==='Initial')return null;
   const day=rec.date||'';
   const prior=(all||[]).filter(r=>r&&r.id!==rec.id&&String(r.badge||'').trim()===badge
       &&Array.isArray(r.program?.exercises)&&r.program.exercises.length&&(r.date||'')<=day)
     .sort((a,b)=>(b.date||'').localeCompare(a.date||'')||String(b.program.finalized_at||'').localeCompare(String(a.program.finalized_at||'')));
-  return prior.length?new Set(prior[0].program.exercises.map(e=>e.id)):null;
+  return prior[0]||null;
+}
+function lastProgramIds(rec,all){
+  const last=lastProgramRecord(rec,all);
+  return last?new Set(last.program.exercises.map(e=>e.id)):null;
+}
+/* The movements that scored lower than on the last program's record: a lower
+   worse side, or the same worse side and a lower better one. Pain counts as
+   lower. A movement either record left unscored is not compared. */
+function scoredLower(rec,last){
+  const out=new Set();
+  if(last)MOVEMENTS.forEach(({key})=>{
+    const sides=r=>(r.scores?.[key]||[]).map(s=>s?.val).filter(v=>v!=null).sort((a,b)=>a-b);
+    const now=sides(rec),then=sides(last);
+    if(now.length<2||then.length<2)return;
+    if(now[0]<then[0]||now[0]===then[0]&&now[1]<then[1])out.add(key);
+  });
+  return out;
 }
 
 /* An assessment record to the builder's suggested sheet: what is selected, and
@@ -2368,7 +2445,8 @@ function planForRecord(rec,all=(typeof records!=='undefined'?records:[])){
   });
   // Planned together, so one movement's pick can answer another's need. The
   // record seeds the rotation, so reopening the builder gives the same sheet.
-  const plan=suggestPlan(entries,{seed:rec.id||rec.name||'',avoid:lastProgramIds(rec,all)});
+  const plan=suggestPlan(entries,{seed:rec.id||rec.name||'',avoid:lastProgramIds(rec,all),
+    held:scoredLower(rec,lastProgramRecord(rec,all))});
   entries.forEach(({key,isHyper})=>{
     const out=plan[key];
     out.ids.forEach(id=>selected[id]=true);
@@ -3144,6 +3222,8 @@ function buildExerciseUI(){
           `${formatTarget(c.target)} ${c.kind==='lengthen'?'stretched':'strengthened'} by ${exName(c.byId)} (${catLabel(c.byMovement)})`).join('; ')}.`);
       if(note.asymmetry>=1&&note.worseSide!==null)
         bits.push(`Asymmetric by ${note.asymmetry} — ${MOVEMENTS.find(m=>m.key===key)?.sides[note.worseSide]||'one side'} is worse; both sides get the same work.`);
+      (note.movedUp||[]).forEach(m=>bits.push(`${exName(m.id)}: up from ${exName(m.from)} last time.`));
+      if(note.held&&note.phase!=='refer')bits.push('Scored lower than last time, so nothing moves up a step.');
       if(note.modifiers?.length)
         bits.push(`Also noted: ${note.modifiers.map(f=>faultLabel(key,f)).join('; ')}.`);
     }
@@ -3176,6 +3256,9 @@ function toggleEx(id){
   if(selectedExercises[id])delete selectedExercises[id];else selectedExercises[id]=true;
   const el=document.getElementById('exitem-'+id);
   if(el){el.classList.toggle('selected',!!selectedExercises[id]);el.querySelector('.ex-check').textContent=selectedExercises[id]?'✓':'';}
+  // Its neighbours' Up / Down depend on whether this one is selected.
+  [-1,1].forEach(d=>{const n=chainStep(id,d),g=n&&document.querySelector(`#sr-${n} .sr-steps`);
+    if(g)g.innerHTML=stepButton(n,-1)+stepButton(n,1);});
 }
 function clearSelections(){selectedExercises={};customSetsReps={};buildExerciseUI();}
 
@@ -3228,7 +3311,30 @@ function setsRepsEditor(ex){
     <label class="sr-field"><span class="sets-reps-label">Sets</span><input class="sets-reps-input sr-sets sr-select" value="${q(cur.sets)}" inputmode="numeric" aria-label="Sets, ${q(ex.name)}" oninput="setSetsRow('${ex.id}')"></label>
     <label class="sr-field sr-reps-field"><span class="sets-reps-label">Reps</span><input class="sets-reps-input sr-reps sr-select" value="${q(cur.reps)}" aria-label="Reps, ${q(ex.name)}" oninput="setSetsRow('${ex.id}')"></label>
     <span class="sr-sides${unit?'':' off'}" role="radiogroup" aria-label="Sides, ${q(ex.name)}"${unit?'':' title="Not done one side at a time."'}>${sides}</span>
+    <span class="sr-steps" role="group" aria-label="Progression, ${q(ex.name)}">${stepButton(ex.id,-1)}${stepButton(ex.id,1)}</span>
   </div>`;
+}
+/* Up / Down on a selected exercise: swap it for the next step in its chain
+   (PROGRESSION-CHAINS-DRAFT.md, use 1). The new step brings its own dose; steps
+   are dosed differently. A dose typed for the old one is kept, so going back
+   restores it. Unavailable is disabled, never hidden (DESIGN-RULES rule 5). */
+function stepButton(id,dir){
+  const to=chainStep(id,dir),word=dir>0?'Up':'Down';
+  const why=!CHAIN_AT[id]?'No easier or harder version in the library.'
+    :!to?`Already the ${dir>0?'hardest':'easiest'} step.`
+    :selectedExercises[to]?`${exName(to)} is already selected.`:'';
+  const tip=escHtml(why||`${word} to ${exName(to)}`);
+  return`<button type="button" class="sr-step" title="${tip}" aria-label="${word}: ${tip}"${why?' disabled':''} onclick="stepExercise('${id}',${dir})">${dir>0?'▲':'▼'} ${word}</button>`;
+}
+function stepExercise(id,dir){
+  const to=chainStep(id,dir);
+  if(!to||!selectedExercises[id]||selectedExercises[to])return;
+  delete selectedExercises[id];selectedExercises[to]=true;
+  buildExerciseUI();
+  // The new row is where the old one's button was going: keep the keyboard there.
+  const row=document.getElementById('exitem-'+to);
+  if(row){row.scrollIntoView({block:'nearest'});
+    (row.querySelectorAll('.sr-step')[dir>0?1:0].disabled?row.querySelector('.sr-step:not([disabled])'):row.querySelectorAll('.sr-step')[dir>0?1:0])?.focus({preventScroll:true});}
 }
 // Reads one exercise's boxes back into its saved line. side: the choice just
 // clicked, if any. Both boxes empty is no change: the default stands.
