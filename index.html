@@ -888,6 +888,9 @@ h3,h4,.total-label,.ex-cat-header,.lib-name{font-family:var(--font-sub);font-wei
   border:1px solid var(--rim);background:rgb(var(--surface));color:var(--tx)}
 .find-quality{font-weight:700}
 .find-none{font-size:.59rem;color:var(--tx2)}
+.ex-for{display:none;font-size:.54rem;font-weight:700;color:var(--tx2);margin-top:3px}
+.ex-item.selected .ex-for{display:block}
+.find-keep{margin-top:16px;padding-top:14px;border-top:1px solid var(--rim)}
 #findings-edit-overlay{position:fixed;inset:0;background:rgb(var(--brand) / .55);z-index:9999;
   align-items:center;justify-content:center;display:none}
 .find-dialog{background:rgb(var(--surface));color:var(--tx);border:1px solid var(--rim);
@@ -2031,7 +2034,8 @@ function candidatesFor(need,slot,order){
    person's last program, which a job's rotation puts last (D1) and a chain
    moves up from; opts.held: movements that scored lower than last time, whose
    chains do not move up. opts.only: plan just this movement, around the rest of
-   the sheet; opts.keep: {id: movement} for what is already on it. */
+   the sheet; opts.keep: {id: movement} for what is already on it; opts.taken:
+   this movement's own earlier picks that stay, each filling one of its picks. */
 function suggestPlan(entries,opts={}){
   const order=Object.values(CAT_EXERCISES).flat().map(e=>e.id);
   const needs=entries.map(e=>({...movementNeed(e.key,e.left,e.right,e.isHyper,e.faultIds,e.limit,e.quality),
@@ -2064,19 +2068,26 @@ function suggestPlan(entries,opts={}){
       ||b.n.targets.length-a.n.targets.length||a.i-b.i)
     .map(x=>x.n);
   const coveredBy={};   // coverKey -> {id, key}: the pick that covers it
-  Object.entries(opts.keep||{}).forEach(([id,key])=>{coveredBy[coverKey(id)]??={id,key};});
+  Object.entries(opts.keep||{}).forEach(([id,key])=>{coveredBy[coverKey(id)]??={id,key,kept:true};});
+  // An earlier pick that stays fills a slot of its kind, so the count holds.
+  (opts.taken||[]).forEach(id=>{
+    const n=needs.find(x=>x.key===opts.only);if(!n)return;
+    const strong=KIND_OF_TYPE[EX_TYPE[id]]==='strengthen',open=n.slots.filter(s=>!s.filled&&s.types.some(t=>(KIND_OF_TYPE[t]==='strengthen')===strong));
+    const s=open.find(x=>x.stage===EX_STAGE[id])||open[0];if(s)s.filled=true;
+    n.picked.push(id);n.sources[id]=n.weight[coverKey(id)]?'faults':'score';
+  });
   const rounds=Math.max(0,...turns.map(n=>n.slots.length));
   for(let r=0;r<rounds;r++)for(const need of turns){
     const slot=need.slots[r];
-    if(!slot)continue;
+    if(!slot||slot.filled)continue;
     let placed=false, onSheet=false;
     for(const {id,src} of candidatesFor(need,slot,order)){
       const k=coverKey(id), by=coveredBy[k];
       if(by){
         // Already on the sheet for another movement: say which, and look further.
-        if(by.key!==need.key){onSheet=true;
+        if(by.key!==need.key||by.kept&&!need.picked.includes(by.id)){onSheet=true;
           if(!need.covered.some(c=>c.cover===k))
-            need.covered.push({cover:k,target:EXERCISE_TARGETS[id],kind:KIND_OF_TYPE[EX_TYPE[id]],byId:by.id,byMovement:by.key});}
+            need.covered.push({cover:k,target:EXERCISE_TARGETS[id],kind:KIND_OF_TYPE[EX_TYPE[id]],byId:by.id,byMovement:by.key,fault:src==='faults'});}
         continue;
       }
       coveredBy[k]={id,key:need.key};
@@ -2455,7 +2466,7 @@ function scoredLower(rec,last){
 /* An assessment record to the builder's suggested sheet: what is selected, and
    why, per movement. Everything reaches the sheet through suggestPlan, Quality
    Focus included, so every rule there holds for every pick. */
-function planForRecord(rec,all=(typeof records!=='undefined'?records:[]),{only,keep}={}){
+function planForRecord(rec,all=(typeof records!=='undefined'?records:[]),{only,keep,taken}={}){
   const selected={}, suggested={}, hyperSuggested={}, notes={};
   const hyper=rec.hypermobile||{};
   const entries=[];
@@ -2480,7 +2491,7 @@ function planForRecord(rec,all=(typeof records!=='undefined'?records:[]),{only,k
   // Planned together, so one movement's pick can answer another's need. The
   // record seeds the rotation, so reopening the builder gives the same sheet.
   const plan=suggestPlan(entries,{seed:rec.id||rec.name||'',avoid:lastProgramIds(rec,all),
-    held:scoredLower(rec,lastProgramRecord(rec,all)),only,keep});
+    held:scoredLower(rec,lastProgramRecord(rec,all)),only,keep,taken});
   entries.forEach(({key,isHyper})=>{
     const out=plan[key];
     out.ids.forEach(id=>selected[id]=true);
@@ -3269,6 +3280,8 @@ function buildExerciseUI(){
   Object.entries(suggestionNotes).forEach(([m,n])=>(n.ids||[]).forEach(id=>{
     const c=EXERCISE_CATEGORY[id];if(!c||c===m)return;
     (away[m]=away[m]||[]).push(id);(hosted[c]=hosted[c]||[]).push({id,by:m});}));
+  const users=exerciseUsers(suggestionNotes);
+  const forTag=(id,key)=>{const u=users[id]||[];return u.some(m=>m!==key)?`<span class="ex-for">For ${u.map(catLabel).join(' and ')}</span>`:'';};
   document.getElementById('ex-categories').innerHTML=cats.map(({key,data})=>{
     const isHyper=hyperSuggestedKeys[key];
     const isMobility=suggestedKeys[key];
@@ -3304,7 +3317,7 @@ function buildExerciseUI(){
       if(note.modifiers?.length)
         bits.push(`Also noted: ${note.modifiers.map(f=>faultLabel(key,f)).join('; ')}.`);
     }
-    (hosted[key]||[]).forEach(h=>bits.push(`${exName(h.id)} is selected for ${catLabel(h.by)}, not for this movement.`));
+    (hosted[key]||[]).forEach(h=>{if(!(users[h.id]||[]).includes(key))bits.push(`${exName(h.id)} is selected for ${catLabel(h.by)}, not for this movement.`);});
     if(bits.length){
       const text=escHtml(bits.join(' '));
       // preventDefault: a click on the ⓘ shows it, and must not also fold the section.
@@ -3321,7 +3334,7 @@ function buildExerciseUI(){
         return`<div class="ex-item ${selectedExercises[ex.id]?'selected':''}" onclick="toggleEx('${ex.id}')" id="exitem-${ex.id}">
           <div class="ex-check">${selectedExercises[ex.id]?'✓':''}</div>
           ${imgTag(ex.id)}
-          <div style="flex:1;min-width:0">${ex.name}${exTypeBadge(ex.id,true)}</div>
+          <div style="flex:1;min-width:0">${ex.name}${exTypeBadge(ex.id,true)}${forTag(ex.id,key)}</div>
           ${setsRepsEditor(ex)}
         </div>`;}).join('')}
       </div>
@@ -3354,8 +3367,19 @@ function resetToSuggestions(){
    Each movement's findings and qualities sit under its heading, above the
    exercises they are for, with an Edit button (design/findings-on-builder,
    option A). Changing them saves the record, then asks whether to adjust the
-   exercises. Yes re-picks that movement only: every other movement's exercises,
-   hand-ticked ones included, and every typed dose stay. */
+   exercises. Yes re-picks that movement only. The question lists the movement's
+   exercises that were ticked by hand or had their sets and reps changed, each
+   ticked to keep (owner, 2026-12-31). Every other movement's stay, and so does
+   one another movement's findings also rely on. */
+/* Which movements each suggested exercise is for: the one that picked it, first,
+   then any whose own findings point at the same work and found it already done. */
+function exerciseUsers(notes){
+  const out={};
+  const add=(id,k)=>{const u=out[id]??=[];if(!u.includes(k))u.push(k);};
+  MOVEMENTS.forEach(({key:k})=>(notes[k]?.ids||[]).forEach(id=>add(id,k)));
+  MOVEMENTS.forEach(({key:k})=>(notes[k]?.covered||[]).forEach(c=>{if(c.fault)add(c.byId,k);}));
+  return out;
+}
 function findingsStrip(key){
   const rec=currentEmpForSheet;
   const obs=Object.keys(normalizeObservations(key,(rec?.observations||{})[key]));
@@ -3412,15 +3436,22 @@ function saveFindings(){
   buildExerciseUI();
   // Pain is a referral: there is nothing to re-pick.
   if(next.scores[key].some(s=>s.val===0)){closeFindingsEditor();return;}
-  _findingsOverlay('Adjust the Exercises?',`<p class="find-text">${catLabel(key)} findings are saved. Re-pick only its exercises to match?</p>`,
-    `<button class="btn btn-outline" onclick="closeFindingsEditor()">No, Keep Them</button>
+  const mine=handWork(key,_findBefore,selectedExercises,suggestionNotes);
+  _findingsOverlay('Adjust the Exercises?',`<p class="find-text">${catLabel(key)} findings are saved. Re-pick only its exercises to match?</p>
+    ${mine.length?`<div class="find-keep"><div class="find-head">Keep Your Changes</div>${mine.map(id=>
+      `<label class="find-box"><input type="checkbox" data-keep="${id}" checked> <span><strong>${escHtml(exName(id))}</strong> · ${escHtml(customSetsReps[id]??libraryDose(id))}</span></label>`).join('')}</div>`:''}`,
+    `<button class="btn btn-outline" onclick="closeFindingsEditor()">No, Change Nothing</button>
      <button class="btn btn-red" id="find-yes" onclick="adjustForFindings()">Yes, Adjust</button>`);
   document.getElementById('find-yes').focus();
 }
 function adjustForFindings(){
   const key=_findKey;
-  const p=repickMovement(key,_findBefore,currentEmpForSheet,selectedExercises,suggestionNotes);
+  const kept=[...document.querySelectorAll('#findings-edit-overlay [data-keep]:checked')].map(b=>b.dataset.keep);
+  const p=repickMovement(key,_findBefore,currentEmpForSheet,selectedExercises,suggestionNotes,kept);
+  // One he chose not to keep goes back to the library's sets and reps.
+  document.querySelectorAll('#findings-edit-overlay [data-keep]:not(:checked)').forEach(b=>{delete customSetsReps[b.dataset.keep];});
   selectedExercises=p.selected;
+  Object.assign(suggestionNotes,p.handed);
   if(p.note)suggestionNotes[key]=p.note;else delete suggestionNotes[key];
   const hyper=!!(currentEmpForSheet.hypermobile||{})[key],any=!!p.note?.ids.length;
   delete suggestedKeys[key];delete hyperSuggestedKeys[key];
@@ -3436,15 +3467,43 @@ function adjustForFindings(){
    answered with a trunk stretch); one nobody chose belongs to its own section.
    A reopened program has no notes, so who chose what is worked out by planning
    the record as it was. */
-function repickMovement(key,before,rec,selected,notes){
-  const was=planForRecord(before).notes,owner={};
-  MOVEMENTS.forEach(({key:k})=>((notes[k]||was[k])?.ids||[]).forEach(id=>{owner[id]??=k;}));
-  const keep={};
-  Object.keys(selected).forEach(id=>{const k=owner[id]||EXERCISE_CATEGORY[id];if(k!==key)keep[id]=k;});
-  const p=planForRecord(rec,undefined,{only:key,keep});
+function whoChose(before,notes){
+  const was=planForRecord(before).notes;
+  const all=Object.fromEntries(MOVEMENTS.map(({key:k})=>[k,notes[k]||was[k]]).filter(([,n])=>n));
+  return{all,users:exerciseUsers(all)};
+}
+const libraryDose=id=>getAllExercises().find(e=>e.id===id)?.sets||'';
+/* The movement's exercises the practitioner had a hand in: ticked by hand
+   (Up and Down count), or suggested with the sets and reps then changed. */
+function handWork(key,before,selected,notes){
+  const {users}=whoChose(before,notes);
+  return Object.keys(selected).filter(id=>{
+    const u=users[id];
+    if(!u)return EXERCISE_CATEGORY[id]===key;
+    return u.length===1&&u[0]===key&&customSetsReps[id]!==undefined&&customSetsReps[id]!==libraryDose(id);
+  });
+}
+/* kept: the movement's exercises to leave on the sheet. One the movement had
+   suggested still fills one of its picks; one ticked by hand is extra, as it
+   was. handed: notes of the movements that take over an exercise this one had
+   picked for both, which used to vanish from under them. */
+function repickMovement(key,before,rec,selected,notes,kept=[]){
+  const {all,users}=whoChose(before,notes);
+  const keep={},handed={},taken=[];
+  Object.keys(selected).forEach(id=>{
+    const u=users[id]||[EXERCISE_CATEGORY[id]];
+    if(u[0]!==key){keep[id]=u[0];return;}
+    const heir=u.find(k=>k!==key);
+    if(heir){
+      keep[id]=heir;
+      const n=handed[heir]||all[heir];
+      handed[heir]={...n,ids:[...n.ids,id],sources:{...n.sources,[id]:'faults'},driver:'faults',covered:n.covered.filter(c=>c.byId!==id)};
+    }else if(kept.includes(id)){keep[id]=key;if(users[id])taken.push(id);}
+  });
+  const p=planForRecord(rec,undefined,{only:key,keep,taken});
   const out={};
   [...Object.keys(keep),...(p.notes[key]?.ids||[])].forEach(id=>{out[id]=true;});
-  return{selected:out,note:p.notes[key]};
+  return{selected:out,note:p.notes[key],handed};
 }
 /* ── Sets / Reps / Side (owner, 2026-12-21) ─────────────────────────────────
    The builder edits sets, reps and side in separate boxes, and they are saved
