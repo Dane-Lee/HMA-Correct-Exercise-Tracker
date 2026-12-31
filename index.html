@@ -1968,6 +1968,11 @@ function fitsSlot(id,slot,need){
    work. After those, the movement's own LISTED exercises as the score alone
    would choose (any of its own, for a ticked quality). An exercise of the
    stage the slot does not prefer comes only after all of those.
+   NOTHING TICKED ON THE MOVEMENT: THE AREA ROTATES (owner, 2026-12-31). His list
+   put the same job first every time, so everyone with a score got one sheet.
+   Now the person's own order picks among the jobs the list names, one not on
+   the last program first; a chain already being climbed goes ahead of both. A
+   ticked finding or quality puts the list back in charge.
    The last word is the rotation (D1): a job keeps its place, and which of its
    exercises does it goes to the person's own order, an exercise not on their
    last program first. Exercises in a progression chain do not rotate: one step
@@ -1984,11 +1989,14 @@ function candidatesFor(need,slot,order){
   const rot=(a,b)=>jobAt(a)-jobAt(b)||fresh(a)-fresh(b)||rotHash(need.seed||'',a)-rotHash(need.seed||'',b);
   const off=id=>slot.stage&&KIND_OF_TYPE[EX_TYPE[id]]==='strengthen'&&EX_STAGE[id]!==slot.stage?1:0;
   const fits=keepChainSteps(order.filter(id=>!HAND_PICK_ONLY.has(id)&&fitsSlot(id,slot,need)),need,need.moved);
-  const up=id=>need.moved?.[id]?0:1;
+  // A chain the person is on: moving up, or held where a lower score put it.
+  const up=id=>need.moved?.[id]||need.held?.has(EXERCISE_CATEGORY[id])&&CHAIN_AT[id]
+    &&CHAINS[CHAIN_AT[id].chain].some(x=>need.avoid?.has(x))?0:1;
+  const area=need.rotateArea?id=>fresh(id)*2**32+rotHash(need.seed,`area|${need.key}|${rotGroup(id)}`):rank;
   const fromFaults=fits.filter(id=>w(id))
     .sort((a,b)=>w(b)-w(a)||seen(a)-seen(b)||own(a)-own(b)||up(a)-up(b)||rank(a)-rank(b)||rot(a,b));
   const fromScore=fits.filter(id=>!w(id)&&own(id)===0&&(slot.quality||rank(id)<999))
-    .sort((a,b)=>seen(a)-seen(b)||up(a)-up(b)||rank(a)-rank(b)||rot(a,b));
+    .sort((a,b)=>seen(a)-seen(b)||up(a)-up(b)||area(a)-area(b)||rot(a,b));
   const all=[...fromFaults.map(id=>({id,src:'faults'})),...fromScore.map(id=>({id,src:'score'}))];
   return[...all.filter(c=>!off(c.id)),...all.filter(c=>off(c.id))];
 }
@@ -2009,7 +2017,8 @@ function suggestPlan(entries,opts={}){
   // which exercise does a job never changes which job comes first.
   const groupFirst={};
   order.forEach((id,i)=>{const g=rotGroup(id);if(!(g in groupFirst))groupFirst[g]=i;});
-  needs.forEach(n=>{n.tightSheet=tightSheet;n.seed=String(opts.seed??'');n.avoid=opts.avoid||null;n.held=opts.held||null;n.moved={};n.groupFirst=groupFirst;});
+  needs.forEach(n=>{n.tightSheet=tightSheet;n.seed=String(opts.seed??'');n.avoid=opts.avoid||null;n.held=opts.held||null;n.moved={};n.groupFirst=groupFirst;
+    n.rotateArea=!!n.seed&&!n.targets.length&&!n.quality.length;});
   /* A TICKED QUALITY THE LIBRARY CANNOT ANSWER FOLLOWS THE SCORE. Cervical has
      no Strength exercise, Lunge and Single Leg Dip no Mobility, Shoulder no
      Static Stabilization, and Trunk's only Strength exercise is loaded, so not
@@ -2075,7 +2084,7 @@ function suggestPlan(entries,opts={}){
   needs.forEach(n=>{out[n.key]={ids:n.picked,phase:n.phase,row:n.row,asymmetry:n.asymmetry,worseSide:n.worseSide,
     reason:n.reason+fewer(n),driver:n.picked.some(id=>n.sources[id]==='faults')?'faults':'severity',
     sources:n.sources,targets:n.targets,modifiers:n.modifiers,covered:n.covered,quality:n.quality,
-    movedUp:n.picked.filter(id=>n.moved[id]).map(id=>({id,from:n.moved[id]})),held:!!n.held?.has(n.key),
+    movedUp:n.picked.filter(id=>n.moved[id]).map(id=>({id,from:n.moved[id]})),held:!!n.held?.has(n.key),rotatedArea:n.rotateArea,
     qualityUnanswered:n.qualityUnanswered||[],slots:n.slots.map(s=>s.kind)};});
   return out;
 }
@@ -2719,7 +2728,50 @@ function applyFormToRecords(d){
   return d;
 }
 function saveRecord(){const d=getFormData();if(!validateRecord(d))return;applyFormToRecords(d);saveRecords();clearForm();renderTable();showTab('records');}
-function saveAndBuildSheet(){const d=getFormData();if(!validateRecord(d))return;const rec=applyFormToRecords(d);saveRecords();clearForm();renderTable();openExerciseBuilder(rec);}
+/* THE FINDINGS REMINDER (owner, 2026-12-31). Before the sheet is built, ask
+   whether the practitioner wants to choose findings or qualities. No: build it.
+   Yes: open every movement's two drop-downs and wait; the next Save + Build goes
+   straight through, whatever was or was not ticked. Clearing the form or opening
+   another record starts over.
+   Asked only when it could matter: a movement scored 1 or 2 with nothing ticked,
+   and no saved program, which the builder restores as it is. */
+let _findingsAsked=false;
+function movementsWithoutFindings(d){
+  return MOVEMENTS.filter(({key})=>{
+    const v=d.scores[key].map(s=>s.val);
+    return !v.includes(0)&&v.some(x=>x===1||x===2)
+      &&!Object.keys(d.observations[key]||{}).length&&!(d.qualityFocus[key]||[]).length;
+  });
+}
+function askFindings(bare){
+  let el=document.getElementById('findings-ask-overlay');
+  if(!el){el=document.createElement('div');el.id='findings-ask-overlay';el.className='no-print';document.body.appendChild(el);
+    el.addEventListener('keydown',e=>{if(e.key==='Escape')el.style.display='none';});}
+  el.style.cssText='position:fixed;inset:0;background:rgb(var(--brand) / .55);z-index:9999;display:flex;align-items:center;justify-content:center;';
+  el.innerHTML=`<div role="dialog" aria-modal="true" aria-labelledby="findings-ask-title" style="background:rgb(var(--surface));color:var(--tx);border:1px solid var(--rim);border-radius:var(--r-card);padding:28px 32px;max-width:520px;width:90%;box-shadow:var(--shadow-card);">
+    <div id="findings-ask-title" style="font-size:.82rem;font-weight:700;margin-bottom:12px;">Choose Findings or Qualities?</div>
+    <p style="color:var(--tx2);margin:0 0 20px;font-size:.64rem;">Nothing is ticked for ${bare.map(m=>`<strong>${m.label}</strong>`).join(', ').replace(/, (?=[^,]*$)/,' and ')}.</p>
+    <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">
+      <button class="btn btn-outline" onclick="answerFindings(false)">No, Build the Sheet</button>
+      <button class="btn btn-red" id="findings-ask-yes" onclick="answerFindings(true)">Yes, Choose Now</button>
+    </div>
+  </div>`;
+  document.getElementById('findings-ask-yes').focus();
+}
+function answerFindings(choose){
+  document.getElementById('findings-ask-overlay').style.display='none';
+  _findingsAsked=true;
+  if(!choose){saveAndBuildSheet();return;}
+  MOVEMENTS.forEach(({key})=>{
+    ['obs','focus'].forEach(t=>{document.getElementById(`${t}-${key}`).style.display='block';});
+    document.querySelectorAll(`#block-${key} .detail-toggle-btn`).forEach(b=>b.classList.add('open'));
+  });
+  document.getElementById('score-grid').scrollIntoView({block:'start'});
+}
+function saveAndBuildSheet(){const d=getFormData();if(!validateRecord(d))return;
+  const bare=!_findingsAsked&&!records.find(r=>r.id===editingId)?.program?movementsWithoutFindings(d):[];
+  if(bare.length){askFindings(bare);return;}
+  const rec=applyFormToRecords(d);saveRecords();clearForm();renderTable();openExerciseBuilder(rec);}
 
 /* A SHIFT THE PICKER DOES NOT LIST IS KEPT, NOT ERASED (owner, 2026-11-17).
    HMA Manual's shift is free text, so a record can arrive with any shift. A
@@ -2758,6 +2810,7 @@ function setTypeField(v){
 }
 
 function clearForm(){
+  _findingsAsked=false;
   editingId=null;document.getElementById('form-title').textContent='New Assessment';
   ['f-badge','f-fname','f-lname','f-dept','f-location','f-notes'].forEach(id=>document.getElementById(id).value='');
   document.getElementById('f-company').value='Hendrickson';setShiftField('1st');
@@ -2789,7 +2842,7 @@ function clearForm(){
 }
 
 function editRecord(id){
-  const r=records.find(x=>x.id===id);if(!r)return;editingId=id;
+  const r=records.find(x=>x.id===id);if(!r)return;editingId=id;_findingsAsked=false;
   document.getElementById('form-title').textContent='Edit Assessment';
   document.getElementById('f-badge').value=r.badge||'';
   document.getElementById('f-fname').value=r.fname||r.name.split(' ')[0]||'';
@@ -3212,7 +3265,7 @@ function buildExerciseUI(){
         bits.push(`From the faults you recorded: ${note.targets.map(formatTarget).join(', ')}.`);
         if(fromScore.length)bits.push(`${fromScore.map(exName).join(' and ')}: from the score alone.`);
       }else if(note.phase!=='refer'&&note.phase!=='none'&&note.ids?.length)
-        bits.push(!note.targets?.length?'No fault recorded, so this follows the score alone.'
+        bits.push(!note.targets?.length?`No fault recorded, so this follows the score alone${note.rotatedArea?', and the area varies from person to person':''}.`
           :note.covered?.length?'What your recorded faults point at is already on the sheet, so this follows the score alone.'
           :'No recorded fault pointed anywhere reachable, so this follows the score alone.');
       if(away[key])[...new Set(away[key].map(id=>EXERCISE_CATEGORY[id]))].forEach(c=>

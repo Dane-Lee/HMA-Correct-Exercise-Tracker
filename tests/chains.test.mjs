@@ -64,7 +64,8 @@ const randomEntries = () => KEYS.map((key) => ({ key, left: 1 + Math.floor(rnd()
 // step" means the first step for the job the pick is doing.
 test("the score decides the step: the seed never changes which step of a chain", () => {
   for (let n = 0; n < 400; n++) {
-    const e = randomEntries(), step = {};
+    // Not hypermobile, for the reason in the next test.
+    const e = randomEntries().map((x) => ({ ...x, isHyper: false, faultIds: x.faultIds.filter((f) => f !== "sh-overlap") })), step = {};
     for (let s = 0; s < 8; s++) {
       const p = suggestPlan(e, { seed: `p${s}` });
       for (const k of KEYS) for (const id of p[k].ids) {
@@ -89,8 +90,9 @@ test("a 1 starts on the first step; a 2 starts higher", () => {
     }
   }
   const sld = (L, R, faultIds = []) => suggestPlan([{ key: "sld", left: L, right: R, faultIds }], { seed: "a" }).sld.ids;
-  assert.ok(sld(1, 1).includes("s3"), "Bridge at a 1");
-  assert.ok(sld(2, 2).includes("s4") && !sld(2, 2).includes("s3"), "Bridge Marches at a 2");
+  const knee = ["sld-knee-valgus"];
+  assert.ok(sld(1, 1, knee).includes("s3"), "Bridge at a 1");
+  assert.ok(sld(2, 2, knee).includes("s4") && !sld(2, 2, knee).includes("s3"), "Bridge Marches at a 2");
   assert.ok(sld(1, 1, ["sld-control"]).includes("s5"), "loss of balance at a 1: Single Leg Stance, not Bridge");
   assert.ok(sld(2, 2, ["sld-control"]).includes("b3"), "and at a 2 the first loaded step");
 });

@@ -68,6 +68,7 @@ test("exercises listed together do the same job, so they really rotate", () => {
 // Five movements at 2/2 with nothing ticked: the case where every person used
 // to get the identical sheet.
 const plain = (L, R) => KEYS.map((key) => ({ key, left: L, right: R, isHyper: false, faultIds: [], quality: [] }));
+const FINDING = { lunge: "lunge-control", sld: "sld-control", shoulder: "sh-top-reach", trunk: "trunk-rom", cervical: "cerv-rom" };
 const sheet = (plan) => KEYS.map((k) => plan[k].ids.join(",")).join(" | ");
 
 test("the same record always gets the same sheet; different records differ", () => {
@@ -75,15 +76,45 @@ test("the same record always gets the same sheet; different records differ", () 
     assert.equal(sheet(suggestPlan(plain(L, R), { seed: "rec-1" })), sheet(suggestPlan(plain(L, R), { seed: "rec-1" })),
       `${L}/${R}: the same seed gave two sheets`);
   }
-  // At 1/1, where the stretches are. With nothing ticked a 2/2 has only two
-  // sheets now: the score decides its steps, and it has no stretches to rotate.
-  const distinct = new Set(Array.from({ length: 60 }, (_, i) => sheet(suggestPlan(plain(1, 1), { seed: `rec-${i}` }))));
-  assert.ok(distinct.size >= 15, `60 people at 1/1 got only ${distinct.size} different sheets`);
+  for (const [L, R] of [[1, 1], [2, 2]]) {
+    const distinct = new Set(Array.from({ length: 60 }, (_, i) => sheet(suggestPlan(plain(L, R), { seed: `rec-${i}` }))));
+    assert.ok(distinct.size >= 20, `60 people at ${L}/${R} got only ${distinct.size} different sheets`);
+  }
 });
 
-test("rotation changes which exercise does a job, never which jobs or how many", () => {
+// Owner, 2026-12-31: with nothing ticked the area rotates too.
+test("nothing ticked: the area rotates inside his lists; the kinds and the count do not", () => {
+  const areas = {};
+  for (const [L, R] of [[1, 1], [1, 2], [1, 3], [2, 2], [2, 3]]) for (const key of KEYS) {
+    const alone = (seed) => suggestPlan([{ key, left: L, right: R, faultIds: [], quality: [] }], { seed })[key];
+    const kinds = (p) => p.ids.map(kindOf).join();
+    for (let i = 0; i < 60; i++) {
+      const p = alone(`p${i}`);
+      assert.equal(kinds(p), kinds(alone("p0")), `${key} ${L}/${R}: the kinds of work changed with the person`);
+      for (const id of p.ids) {
+        assert.ok(SCORE_ORDER[key][kindOf(id)].flat().includes(id), `${key}: ${id} is not on his list`);
+        (areas[`${key} ${kindOf(id)}`] ??= new Set()).add(rotGroup(id));
+      }
+    }
+  }
+  // Every job on his lists comes up for someone.
+  for (const key of KEYS) for (const [kind, jobs] of Object.entries(SCORE_ORDER[key])) if (jobs.length)
+    assert.equal(areas[`${key} ${kind}`].size, jobs.length, `${key} ${kind}: some of his areas never come up`);
+});
+
+test("a ticked finding or quality puts his order back in charge", () => {
+  const first = (seed, extra) => suggestPlan([{ key: "sld", left: 1, right: 3, faultIds: [], quality: [], ...extra }], { seed }).sld.ids[1];
+  for (let i = 0; i < 40; i++) {
+    assert.equal(first(`p${i}`, { faultIds: ["sld-control"] }), "s5");
+    assert.equal(first(`p${i}`, { faultIds: ["sld-hips-level"] }), "s6");
+  }
+  // Effort points at nothing, so it counts as nothing ticked.
+  assert.ok(new Set(Array.from({ length: 40 }, (_, i) => first(`p${i}`, { faultIds: ["sld-effort"] }))).size > 1);
+});
+
+test("with findings ticked, rotation changes which exercise does a job, never which jobs", () => {
   for (const [L, R] of [[1, 1], [1, 2], [2, 1], [2, 2], [2, 3], [3, 2]]) {
-    const jobs = (seed) => { const p = suggestPlan(plain(L, R), { seed });
+    const jobs = (seed) => { const p = suggestPlan(plain(L, R).map((e) => ({ ...e, faultIds: [FINDING[e.key]] })), { seed });
       return KEYS.map((k) => p[k].ids.map(rotGroup).sort().join(",")).join(" | "); };
     const first = jobs("a");
     for (let i = 0; i < 25; i++) assert.equal(jobs(`p${i}`), first, `${L}/${R}: the jobs changed with the seed`);
@@ -91,11 +122,12 @@ test("rotation changes which exercise does a job, never which jobs or how many",
 });
 
 test("a Follow-Up prefers, within each job, what the person did not have last time", () => {
+  const ticked = (L, R) => plain(L, R).map((e) => ({ ...e, faultIds: [FINDING[e.key]] }));
   let checked = 0;
   for (const [L, R] of [[1, 1], [2, 1], [2, 2], [3, 2]]) for (let i = 0; i < 20; i++) {
-    const before = suggestPlan(plain(L, R), { seed: `x${i}` });
+    const before = suggestPlan(ticked(L, R), { seed: `x${i}` });
     const last = new Set(KEYS.flatMap((k) => before[k].ids));
-    const after = suggestPlan(plain(L, R), { seed: `x${i}`, avoid: last });
+    const after = suggestPlan(ticked(L, R), { seed: `x${i}`, avoid: last });
     for (const k of KEYS) for (const id of before[k].ids) {
       const job = Object.values(SCORE_ORDER[k]).flat().find((j) => j.includes(id));
       if (!job || job.length < 2) continue;            // nothing to swap to
