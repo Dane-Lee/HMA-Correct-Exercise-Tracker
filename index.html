@@ -888,6 +888,9 @@ h3,h4,.total-label,.ex-cat-header,.lib-name{font-family:var(--font-sub);font-wei
   border:1px solid var(--rim);background:rgb(var(--surface));color:var(--tx)}
 .find-quality{font-weight:700}
 .find-none{font-size:.59rem;color:var(--tx2)}
+/* Its job is already on the sheet: dimmed, still selectable, clear on hover. */
+.ex-item.covered>*{opacity:.4;transition:opacity .15s}
+.ex-item.covered:hover>*{opacity:1}
 .ex-for{display:none;font-size:.54rem;font-weight:700;color:var(--tx2);margin-top:3px}
 .ex-item.selected .ex-for{display:block}
 .find-keep{margin-top:16px;padding-top:14px;border-top:1px solid var(--rim)}
@@ -3341,8 +3344,31 @@ function buildExerciseUI(){
     </details>`;
   }).join('');
   exCatOpen=openMap;
+  markCovered();
 }
 
+/* ALREADY COVERED (owner, 2026-12-31): an exercise whose job a ticked one does
+   -- same area, stretched or strengthened the same way, in any movement -- is
+   dimmed, not blocked: "they should still be able to be selected". Read from
+   the ticks alone, so it is right for hand picks and reopened programs too.
+   Pass Through and Internal Rotation with Strap share an area but are different
+   jobs by his decision (NO_ROTATE), so neither covers anything else. */
+function coveredBySelection(selected){
+  const job=id=>NO_ROTATE.has(id)?id:coverKey(id),by={},out={};
+  Object.keys(selected).filter(id=>selected[id]).forEach(id=>(by[job(id)]??=[]).push(id));
+  Object.keys(EXERCISE_CATEGORY).forEach(id=>{if(!selected[id]&&by[job(id)])out[id]=by[job(id)];});
+  return out;
+}
+function markCovered(){
+  const covered=coveredBySelection(selectedExercises);
+  Object.keys(EXERCISE_CATEGORY).forEach(id=>{
+    const el=document.getElementById('exitem-'+id);if(!el)return;
+    const by=covered[id];
+    el.classList.toggle('covered',!!by);
+    if(by)el.title=`${formatTarget(EXERCISE_TARGETS[id]).replace(/^./,c=>c.toUpperCase())} already ${KIND_OF_TYPE[EX_TYPE[id]]==='lengthen'?'stretched':'strengthened'} by ${by.map(x=>`${exName(x)} (${catLabel(EXERCISE_CATEGORY[x])})`).join(' and ')}. You can still select it.`;
+    else el.removeAttribute('title');
+  });
+}
 function toggleEx(id){
   if(selectedExercises[id])delete selectedExercises[id];else selectedExercises[id]=true;
   const el=document.getElementById('exitem-'+id);
@@ -3350,6 +3376,7 @@ function toggleEx(id){
   // Its neighbours' Up / Down depend on whether this one is selected.
   [-1,1].forEach(d=>{const n=chainStep(id,d),g=n&&document.querySelector(`#sr-${n} .sr-steps`);
     if(g)g.innerHTML=stepButton(n,-1)+stepButton(n,1);});
+  markCovered();
 }
 function clearSelections(){selectedExercises={};customSetsReps={};buildExerciseUI();}
 
